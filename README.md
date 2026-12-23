@@ -6,7 +6,7 @@
 
 **Boots Linux alongside Android on the Samsung SM-T585.**
 
-Install Debian, Alpine and other distros from a touch boot menu. Linux kernel 7.3.10,
+Install Debian and other distros from a touch boot menu. Linux kernel 7.3.10,
 everything in `/data/linux`, and Android stays.
 
 **[⬇ Download](../../releases/latest)** · **[How to install](docs/INSTALL.md)**
@@ -154,8 +154,8 @@ TWRP tap **Backup**, choose only **Boot**, and name it `linux`.
 
 | Distro | State |
 |---|---|
-| Alpine 3.25 | Works, installed on the tablet with Phosh |
-| Debian 13 | Works. Its installer is not tested on the tablet yet |
+| Debian 13 | Works, tested on the tablet |
+| Alpine 3.25 | Works, tested on the tablet |
 | Ubuntu 26.04, Arch Linux ARM, Fedora 44 | Not tested on the tablet yet |
 
 Desktops: Phosh and Plasma Mobile (made for touch), GNOME, KDE Plasma, Xfce, LXQt,
