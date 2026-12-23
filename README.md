@@ -113,6 +113,12 @@ this at your own risk.
 **Tested on LineageOS 17.1 (Android 10) with `/data` not encrypted.** An encrypted `/data`
 does not work. [How to check](docs/INSTALL.md#what-you-need)
 
+The tested build is an unofficial one from ZORO2045's
+[SM-T585 Custom ROMs page](https://zoro2045.github.io/SM-T585-Custom-ROMs/Android/10.html):
+[LineageOS 17.1 for the SM-T585](https://onedrive.live.com/?redeem=aHR0cHM6Ly8xZHJ2Lm1zL3UvcyFBdV9qODBuY2ZaQ3FpZHhIekM4M2Vrazd6LXk0eVE%5FZT15NTkxTTg&cid=AA907DDC49F3E3EF&id=AA907DDC49F3E3EF%21159303&parId=AA907DDC49F3E3EF%21139831&o=OneUp),
+with [BiTGApps](https://github.com/BiTGApps/release/releases/download/v5.2-release/BiTGApps-arm64-10.0.0-v5.2-CORE.zip)
+if you want the Google apps. These downloads are not from this project.
+
 **First, save your Android boot image on the PC.** Download `boot-backup.py` from
 [Releases](../../releases), start TWRP on the tablet, connect the USB cable, and:
 

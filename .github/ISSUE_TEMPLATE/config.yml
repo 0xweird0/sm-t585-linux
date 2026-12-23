@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Install guide
+    url: https://github.com/0xweird0/sm-t585-linux/blob/main/docs/INSTALL.md
+    about: Every step, update and remove
+  - name: Known problems and fixes
+    url: https://github.com/0xweird0/sm-t585-linux/blob/main/docs/PROBLEMS.md
+    about: What the tablet says, and how to fix it

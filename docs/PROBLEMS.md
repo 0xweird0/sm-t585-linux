@@ -27,21 +27,24 @@ on the tablet and do step 3 again in TWRP.
 
 ## /data is encrypted or not ext4
 
-The boot menu cannot read such a tablet. You can:
+The boot menu cannot read such a tablet. Choose one:
 
-**Recommended:** copy your files to a PC. Then in TWRP tap **Wipe**, **Format Data**.
-**This deletes everything in `/data`, so all your data is gone.** Flash the Linux zip again
-after it. `/data` is then unencrypted and the boot menu can read it.
+**Keep your files:** go [back to Android](#back-to-android).
 
-**Also possible, not tested on this tablet:** flash
-`Disable_Dm-Verity_ForceEncrypt_11.02.2020.1.zip` from
-[ZORO2045's SM-T585 releases](https://github.com/ZORO2045/SM-T585-Custom-ROMs/releases/tag/1.0)
-in TWRP. Then tap **Wipe**, **Format Data**, and flash the Linux zip. This should keep `/data`
-unencrypted. The zip is made for Android 13 and newer, and your tablet runs Android 10. It
-also turns off Samsung's kernel protections (RKP and defex), and it can fail silently on a
-kernel that doesn't match. Test it on a backup before you use it.
+**Use Linux (recommended way):**
 
-- **Keep your files:** go [back to Android](#back-to-android).
+1. Copy your files to a PC.
+2. In TWRP tap **Wipe**, **Format Data**. **This deletes everything in `/data`.**
+3. Flash the Linux zip again.
+
+**Android encrypts it again?** There is a zip that should stop this. It is **not tested on
+this tablet**, and it also turns off some of Samsung's kernel protections. Make a backup
+first.
+
+1. Download `Disable_Dm-Verity_ForceEncrypt_11.02.2020.1.zip` from
+   [ZORO2045's SM-T585 releases](https://github.com/ZORO2045/SM-T585-Custom-ROMs/releases/tag/1.0)
+   and flash it in TWRP.
+2. Tap **Wipe**, **Format Data**, and flash the Linux zip again.
 
 Some Android versions encrypt `/data` again when they start. LineageOS 17.1 did not on the
 test tablet.
