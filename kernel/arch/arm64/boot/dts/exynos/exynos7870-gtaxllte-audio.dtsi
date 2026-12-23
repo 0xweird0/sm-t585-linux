@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Copyright (C) 2026 0xweird0
+ * https://github.com/0xweird0/sm-t585-linux
+ */
+
+/ {
+	sound {
+		compatible = "samsung,exynos7870-rt5659";
+		model = "SM-T585";
+
+		audio-routing = "HP", "HPOL",
+				"HP", "HPOR",
+				"RCV", "MONOOUT",
+				"SPK", "SPOL",
+				"SPK", "SPOR",
+				"IN1P", "Headset Mic",
+				"IN1N", "Headset Mic",
+				"IN3P", "MICBIAS2",
+				"IN3P", "Main Mic",
+				"IN3N", "Main Mic";
+
+		cpu {
+			sound-dai = <&i2s0 0>;
+		};
+
+		codec {
+			sound-dai = <&audmixer>, <&rt5659 0>;
+		};
+	};
+};
+
+&pmu_system_controller {
+	#clock-cells = <1>;
+	clocks = <&oscclk>;
+	clock-names = "clkout31";
+	assigned-clocks = <&pmu_system_controller 0>;
+	assigned-clock-parents = <&oscclk>;
+};
+
+&soc {
+	audio-subsystem@148f1000 {
+		compatible = "samsung,exynos7870-lpass";
+		reg = <0x148f1000 0x4>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		clocks = <&cmu_dispaud CLK_GOUT_DISPAUD_APB_AUD>,
+			 <&cmu_dispaud CLK_GOUT_DISPAUD_APB_AUD_AMP>,
+			 <&cmu_dispaud CLK_GOUT_DISPAUD_CON_EXT2AUD_BCK_GPIO_I2S>,
+			 <&cmu_dispaud CLK_GOUT_DISPAUD_CON_AUD_I2S_BCLK_BT_IN>,
+			 <&cmu_dispaud CLK_GOUT_DISPAUD_CON_CP2AUD_BCK>,
+			 <&cmu_dispaud CLK_GOUT_DISPAUD_CON_AUD_I2S_BCLK_FM_IN>;
+		clock-names = "apb_aud", "apb_aud_amp", "ext2aud_bck",
+			      "bt_bck", "cp2aud_bck", "fm_bck";
+		samsung,pmu-syscon = <&pmu_system_controller>;
+
+		adma: dma-controller@14890000 {
+			compatible = "arm,pl330", "arm,primecell";
+			reg = <0x14890000 0x1000>;
+			interrupts = <GIC_SPI 73 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_dispaud CLK_GOUT_DISPAUD_APB_AUD_AMP>;
+			clock-names = "apb_pclk";
+			arm,primecell-periphid = <0x00341330>;
+			#dma-cells = <1>;
+		};
+
+		audmixer: audio-mixer@14880000 {
+			compatible = "samsung,s1402x";
+			reg = <0x14880000 0x200>;
+			clocks = <&cmu_dispaud CLK_GOUT_DISPAUD_APB_AUD>,
+				 <&cmu_dispaud CLK_GOUT_DISPAUD_MIXER_AUD_SYSCLK>;
+			clock-names = "pclk", "sysclk";
+			samsung,pmu-syscon = <&pmu_system_controller>;
+			samsung,pmu-alive = <0x80 0 0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2s_extcodec_bus>;
+			#sound-dai-cells = <0>;
+		};
+
+		i2s0: i2s@148a0000 {
+			compatible = "samsung,exynos7870-i2s",
+				     "samsung,exynos7-i2s1";
+			reg = <0x148a0000 0x100>;
+			interrupts = <GIC_SPI 69 IRQ_TYPE_LEVEL_HIGH>;
+			dmas = <&adma 0>, <&adma 2>;
+			dma-names = "tx", "rx";
+			clocks = <&cmu_dispaud CLK_GOUT_DISPAUD_APB_AUD>,
+				 <&cmu_dispaud CLK_GOUT_DISPAUD_MI2S_AUD_I2SCODCLKI>,
+				 <&cmu_dispaud CLK_GOUT_DISPAUD_MI2S_AUD_I2SCODCLKI>;
+			clock-names = "iis", "i2s_opclk0", "i2s_opclk1";
+			#sound-dai-cells = <1>;
+		};
+	};
+};
+
+&pinctrl_dispaud {
+	i2s_extcodec_bus: i2s-extcodec-bus-pins {
+		samsung,pins = "gpz1-0", "gpz1-1", "gpz1-2", "gpz1-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR3>;
+	};
+};
+
+&pinctrl_top {
+	codec_ctrl: codec-ctrl-pins {
+		samsung,pins = "gpd3-2", "gpd3-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&i2c5 {
+	status = "okay";
+
+	rt5659: audio-codec@1b {
+		compatible = "realtek,rt5659";
+		reg = <0x1b>;
+		clocks = <&pmu_system_controller 0>;
+		clock-names = "mclk";
+		pinctrl-names = "default";
+		pinctrl-0 = <&codec_ctrl>;
+		ldo1-en-gpios = <&gpd3 2 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpd3 3 GPIO_ACTIVE_HIGH>;
+		realtek,in3-differential;
+		realtek,in4-differential;
+		#sound-dai-cells = <1>;
+	};
+};
+
+&vdd_ldo25 {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+};
+
+&vdd_ldo32 {
+	regulator-always-on;
+};

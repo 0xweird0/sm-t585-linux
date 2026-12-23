@@ -1,0 +1,14 @@
+[_presets_]
+version=9.0
+element-name=GstVP8Enc
+
+[Profile Realtime]
+_meta/comment=Video of the camera app: the standard one has only 0.25 Mbit/s
+deadline=1
+cpu-used=8
+threads=4
+token-partitions=2
+lag-in-frames=0
+target-bitrate=4000000
+end-usage=cbr
+keyframe-max-dist=60

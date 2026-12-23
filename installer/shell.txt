@@ -1,0 +1,111 @@
+# Desktops and login screens, and their packages in each distro. Fields between
+# "|". A desktop or login screen without a line for a distro is not offered there.
+#
+#   desktop | id | name | command that starts it | wayland or x11
+#   login   | id | name | service
+#   distro  | id | packages          for a desktop or login screen, or "common"
+#
+# @name is a package group (Arch: without the @ in pacman).
+
+desktop | phosh   | Phosh (made for touch)         | phosh-session        | wayland
+desktop | plamo   | Plasma Mobile (made for touch) | startplasmamobile    | wayland
+desktop | gnome   | GNOME (good with touch)        | gnome-session        | wayland
+desktop | plasma  | KDE Plasma                     | startplasma-wayland  | wayland
+desktop | xfce    | Xfce (light)                   | startxfce4           | x11
+desktop | lxqt    | LXQt (light)                   | startlxqt            | x11
+desktop | mate    | MATE                           | mate-session         | x11
+desktop | cinnamon| Cinnamon                       | cinnamon-session     | x11
+desktop | cosmic  | COSMIC (needs a USB keyboard)  | start-cosmic         | wayland
+desktop | none    | Only text (needs a USB keyboard)| -                    | -
+
+login | phrog   | Phrog (made for touch)           | greetd
+login | gdm     | GDM (has a touch keyboard)       | gdm
+login | sddm    | SDDM (with a touch keyboard)     | sddm
+login | lightdm | LightDM (with a touch keyboard)  | lightdm
+login | auto    | None: start the desktop directly | greetd
+
+# ---- Debian ----
+debian | common  | systemd-sysv dbus udev kmod sudo bash ca-certificates locales tzdata network-manager wpasupplicant modemmanager libmbim-proxy mobile-broadband-provider-info python3 bluez alsa-utils pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth gstreamer1.0-plugins-good firmware-atheros nano openssh-server libpam-systemd dbus-user-session systemd-timesyncd wireless-regdb
+debian | phosh   | phosh-tablet
+debian | plamo   | plasma-mobile-core plasma-mobile-tweaks maliit-keyboard
+debian | gnome   | gnome-core
+debian | plasma  | kde-plasma-desktop maliit-keyboard
+debian | xfce    | xfce4 xorg onboard
+debian | lxqt    | lxqt-core xfwm4 xorg onboard
+debian | mate    | mate-desktop-environment-core xorg onboard
+debian | cinnamon| cinnamon-core xorg onboard
+debian | none    |
+debian | phrog   | phrog greetd
+debian | gdm     | gdm3
+debian | sddm    | sddm qml6-module-qtquick-virtualkeyboard
+debian | lightdm | lightdm lightdm-gtk-greeter onboard
+debian | auto    | greetd xinit
+
+# ---- Ubuntu ----
+ubuntu | common  | systemd-sysv dbus udev kmod sudo bash ca-certificates locales tzdata network-manager wpasupplicant modemmanager libmbim-proxy mobile-broadband-provider-info python3 bluez alsa-utils pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth gstreamer1.0-plugins-good linux-firmware-qualcomm-wireless nano openssh-server libpam-systemd dbus-user-session systemd-timesyncd wireless-regdb
+ubuntu | phosh   | phosh-tablet
+ubuntu | plamo   | plasma-mobile-core plasma-mobile-tweaks plasma-keyboard
+ubuntu | gnome   | gnome-core
+ubuntu | plasma  | kde-plasma-desktop plasma-keyboard
+ubuntu | xfce    | xfce4 xorg onboard
+ubuntu | lxqt    | lxqt-core xfwm4 xorg onboard
+ubuntu | mate    | mate-desktop-environment-core xorg onboard
+ubuntu | cinnamon| cinnamon-core xorg onboard
+ubuntu | none    |
+ubuntu | phrog   | phrog greetd
+ubuntu | gdm     | gdm3
+ubuntu | sddm    | sddm qml6-module-qtquick-virtualkeyboard
+ubuntu | lightdm | lightdm lightdm-gtk-greeter onboard
+ubuntu | auto    | greetd xinit
+
+# ---- Arch Linux ARM: no Phrog ----
+arch   | common  | sudo bash networkmanager wpa_supplicant modemmanager mobile-broadband-provider-info python bluez bluez-utils alsa-utils pipewire pipewire-pulse wireplumber gst-plugins-good mesa linux-firmware-atheros nano openssh wireless-regdb
+arch   | phosh   | phosh phoc squeekboard phosh-mobile-settings gnome-control-center gnome-console nautilus ttf-dejavu
+arch   | plamo   | plasma-mobile plasma-settings plasma-keyboard konsole dolphin ttf-dejavu
+arch   | gnome   | @gnome ttf-dejavu
+arch   | plasma  | @plasma plasma-keyboard konsole dolphin ttf-dejavu
+arch   | xfce    | @xfce4 xorg-server xorg-xinit onboard ttf-dejavu
+arch   | lxqt    | @lxqt xfwm4 xorg-server xorg-xinit onboard ttf-dejavu
+arch   | mate    | @mate xorg-server xorg-xinit onboard ttf-dejavu
+arch   | cinnamon| cinnamon gnome-terminal xorg-server xorg-xinit onboard ttf-dejavu
+arch   | cosmic  | @cosmic ttf-dejavu
+arch   | none    |
+arch   | gdm     | gdm
+arch   | sddm    | sddm qt6-virtualkeyboard
+arch   | lightdm | lightdm lightdm-gtk-greeter onboard
+arch   | auto    | greetd xorg-xinit greetd-agreety
+
+# ---- Alpine: OpenRC instead of systemd ----
+alpine | common  | alpine-base openrc bash shadow sudo tzdata dbus eudev udev-init-scripts elogind polkit-elogind networkmanager networkmanager-cli networkmanager-wifi networkmanager-wwan wpa_supplicant modemmanager mobile-broadband-provider-info libmbim-tools python3 bluez alsa-utils pipewire pipewire-pulse pipewire-spa-bluez wireplumber wireplumber-logind gst-plugins-good mesa-dri-gallium mesa-egl mesa-gles font-dejavu linux-firmware-qca kmod nano openssh chrony chrony-openrc wireless-regdb
+alpine | phosh   | phosh phosh-mobile-settings squeekboard gnome-console nautilus
+alpine | plamo   | plasma-mobile plasma-settings plasma-keyboard konsole dolphin
+alpine | gnome   | gnome
+alpine | plasma  | plasma-desktop-meta plasma-keyboard konsole dolphin
+alpine | xfce    | xfce4 xfce4-terminal xorg-server xinit onboard xf86-input-libinput
+alpine | lxqt    | lxqt-desktop xfwm4 xorg-server xinit onboard xf86-input-libinput
+alpine | mate    | mate-desktop-environment xorg-server xinit onboard xf86-input-libinput
+alpine | cosmic  | cosmic-session cosmic-term cosmic-files
+alpine | none    |
+alpine | phrog   | greetd greetd-openrc greetd-phrog
+alpine | gdm     | gdm gdm-openrc
+alpine | sddm    | sddm sddm-openrc qt6-qtvirtualkeyboard
+alpine | lightdm | lightdm lightdm-openrc lightdm-gtk-greeter onboard
+alpine | auto    | greetd greetd-openrc xinit greetd-agreety xauth
+
+# ---- Fedora: florence instead of onboard ----
+fedora | common  | systemd systemd-udev dbus-broker kmod sudo bash shadow-utils tzdata NetworkManager NetworkManager-wifi NetworkManager-wwan wpa_supplicant ModemManager mobile-broadband-provider-info python3 bluez alsa-utils pipewire pipewire-pulseaudio wireplumber gstreamer1-plugins-good mesa-dri-drivers atheros-firmware nano openssh-server systemd-pam util-linux glibc-langpack-en chrony wireless-regdb
+fedora | phosh   | @phosh-desktop-environment
+fedora | plamo   | @kde-mobile-environment plasma-keyboard
+fedora | gnome   | @gnome-desktop
+fedora | plasma  | @kde-desktop-environment plasma-keyboard
+fedora | xfce    | @xfce-desktop-environment xorg-x11-xinit florence
+fedora | lxqt    | @lxqt-desktop-environment xorg-x11-xinit florence
+fedora | mate    | @mate-desktop-environment xorg-x11-xinit florence
+fedora | cinnamon| @cinnamon-desktop-environment xorg-x11-xinit florence
+fedora | cosmic  | @cosmic-desktop-environment
+fedora | none    |
+fedora | phrog   | phrog greetd
+fedora | gdm     | gdm
+fedora | sddm    | sddm qt6-qtvirtualkeyboard
+fedora | lightdm | lightdm lightdm-gtk florence
+fedora | auto    | greetd xorg-x11-xinit

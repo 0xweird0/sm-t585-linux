@@ -1,0 +1,788 @@
+#!/bin/sh
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+export PATH=/bin
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+textscreen off 2>/dev/null
+read -r BOOT_START _ < /proc/uptime 2>/dev/null || BOOT_START=?
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts 2>/dev/null
+mkdir -p /cache
+CACHE_MOUNTED=0
+part() {
+	for u in /sys/class/block/mmcblk0p*/uevent; do
+		[ -r "$u" ] || continue
+		while read -r l; do
+			[ "$l" = "PARTNAME=$1" ] || continue
+			u=${u%/uevent}
+			echo "/dev/${u##*/}"
+			return 0
+		done < "$u"
+	done
+	return 1
+}
+i=0
+until DATA_DEV=$(part USERDATA) && CACHE_DEV=$(part CACHE) && [ -b "$DATA_DEV" ] && [ -b "$CACHE_DEV" ]; do
+	[ $i -lt 50 ] || break
+	busybox sleep 0.1
+	i=$((i + 1))
+done
+if [ -n "$CACHE_DEV" ] && mount -t ext4 -o rw "$CACHE_DEV" /cache 2>/dev/null; then
+	CACHE_MOUNTED=1
+	LOG_BUSYBOX=/cache/busybox
+	if cp /bin/busybox /cache/busybox 2>/dev/null && chmod 755 /cache/busybox 2>/dev/null; then
+		:
+	else
+		LOG_BUSYBOX=/bin/busybox
+	fi
+	for f in kernel kernel-rootfs kernel-trace wifi-debug wpa_supplicant button bootmenu; do
+		log_size=$("$LOG_BUSYBOX" wc -c < "/cache/$f.log" 2>/dev/null)
+		[ "${log_size:-0}" -gt 2097152 ] && mv "/cache/$f.log" "/cache/$f.prev.log"
+	done
+	echo "=== kernel log $(date) ===" >> /cache/kernel.log
+	"$LOG_BUSYBOX" dmesg >> /cache/kernel.log 2>/dev/null
+	if [ ! -e /cache/debug-trace ]; then
+		:
+	elif mkdir -p /sys/kernel/debug && mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null; then
+		TRACE=/sys/kernel/debug/tracing
+		[ -d "$TRACE" ] || TRACE=/sys/kernel/tracing
+		: > /cache/trace-setup.log
+		if [ -d "$TRACE" ]; then
+			echo 0 > "$TRACE/tracing_on" 2>/dev/null
+			echo 4096 > "$TRACE/buffer_size_kb" 2>/dev/null
+			enable_event() {
+				if [ -e "$TRACE/events/$1/enable" ]; then
+					echo 1 > "$TRACE/events/$1/enable" 2>/dev/null
+					echo "enabled $1" >> /cache/trace-setup.log
+				else
+					echo "missing $1" >> /cache/trace-setup.log
+				fi
+			}
+			for e in i2c regulator printk workqueue block mmc vmscan signal rcu watchdog thermal; do
+				if [ -d "$TRACE/events/$e" ]; then
+					echo 1 > "$TRACE/events/$e/enable" 2>/dev/null
+					echo "enabled $e" >> /cache/trace-setup.log
+				else
+					echo "missing $e" >> /cache/trace-setup.log
+				fi
+			done
+			for e in sched/sched_switch sched/sched_process_hang sched/sched_process_exit sched/sched_process_free irq/softirq_entry irq/softirq_exit power/cpu_frequency power/cpu_idle; do
+				enable_event "$e"
+			done
+			echo 1 > "$TRACE/tracing_on" 2>/dev/null
+			echo "=== trace start $(date) ===" >> /cache/kernel-trace.log
+			(
+				ulimit -f 65536
+				exec "$LOG_BUSYBOX" cat "$TRACE/trace_pipe" >> /cache/kernel-trace.log 2>/dev/null
+			) &
+			echo "trace_pipe started" >> /cache/trace-setup.log
+			(
+				while true; do
+					"$LOG_BUSYBOX" cat /proc/uptime >> /cache/v34-heartbeat.log 2>/dev/null
+					"$LOG_BUSYBOX" sleep 5
+				done
+			) &
+		else
+			echo "no tracing directory" >> /cache/trace-setup.log
+		fi
+	else
+		echo "debugfs mount failed" >> /cache/trace-setup.log
+	fi
+fi
+
+boot_stamp() {
+	[ "$CACHE_MOUNTED" -eq 1 ] || return 0
+	read -r up _ < /proc/uptime 2>/dev/null || up=?
+	echo "$up $*" >> /cache/boot-timeline.log 2>/dev/null
+}
+
+save_pstore() {
+	[ "$CACHE_MOUNTED" -eq 1 ] || return 0
+	mkdir -p /sys/fs/pstore
+	if mount -t pstore pstore /sys/fs/pstore 2>/dev/null; then
+		for f in /sys/fs/pstore/*; do
+			[ -f "$f" ] || continue
+			name=${f##*/}
+			if "$LOG_BUSYBOX" cp "$f" "/cache/pstore-$name" 2>/dev/null; then
+				boot_stamp "pstore saved $name"
+			fi
+		done
+		umount /sys/fs/pstore 2>/dev/null
+	else
+		boot_stamp "pstore mount failed"
+	fi
+}
+
+start_kmsglog() {
+	[ "$CACHE_MOUNTED" -eq 1 ] || return 0
+	echo 1 > /proc/sys/kernel/sysrq 2>/dev/null
+	echo "=== kmsglog start $(date) ===" >> /cache/kernel-rootfs.log
+	(
+		ulimit -f 16384
+		exec "$LOG_BUSYBOX" cat /dev/kmsg >> /cache/kernel-rootfs.log 2>/dev/null
+	) &
+	(
+		exec 5>/proc/sysrq-trigger
+		last=0
+		triggered=0
+		while "$LOG_BUSYBOX" sleep 5; do
+			size=$("$LOG_BUSYBOX" wc -c < /cache/kernel-rootfs.log 2>/dev/null)
+			[ "${size:-0}" = "$last" ] && continue
+			last=${size:-0}
+			if [ "$triggered" -eq 0 ] && "$LOG_BUSYBOX" tail -n 200 /cache/kernel-rootfs.log | \
+			   "$LOG_BUSYBOX" grep -qE 'rcu:.*(stall|detected)|soft lockup|watchdog: BUG'; then
+				triggered=1
+				printf t >&5
+				printf l >&5
+				printf w >&5
+			fi
+			"$LOG_BUSYBOX" sync
+		done
+	) &
+	boot_stamp "kmsglog started pid=$!"
+}
+
+if [ "$CACHE_MOUNTED" -eq 1 ]; then
+	if [ -f /cache/boot-timeline.log ]; then
+		tl_size=$(busybox wc -c < /cache/boot-timeline.log 2>/dev/null)
+		[ -n "$tl_size" ] && [ "$tl_size" -gt 65536 ] && mv /cache/boot-timeline.log /cache/boot-timeline.prev.log
+	fi
+	boot_stamp "initramfs start (recorded uptime $BOOT_START)"
+	save_pstore
+	start_kmsglog
+fi
+
+KVER=$(uname -r)
+if [ -d "/lib/modules/$KVER" ]; then
+	boot_stamp "kernel $KVER modules ok"
+else
+	boot_stamp "WARN modules missing for kernel $KVER"
+	echo "WARN: /lib/modules/$KVER missing" > /dev/kmsg 2>/dev/null
+fi
+
+insmod "/lib/modules/$KVER/kernel/drivers/power/supply/sm5703-fuel-gauge.ko" 2>/dev/null || true
+insmod "/lib/modules/$KVER/kernel/stmfts.ko" 2>/dev/null || true
+
+insmod "/lib/modules/$KVER/kernel/extcon-sm5502.ko" 2>/dev/null
+insmod "/lib/modules/$KVER/kernel/sm5703-charger.ko" 2>/dev/null
+
+usb_gadget() {
+	mount -t configfs configfs /sys/kernel/config 2>/dev/null
+	G=/sys/kernel/config/usb_gadget/tablet
+	mkdir -p "$G" 2>/dev/null || return
+	echo 0x1d6b > "$G/idVendor"
+	echo 0x0104 > "$G/idProduct"
+	echo 0xef > "$G/bDeviceClass"
+	echo 0x02 > "$G/bDeviceSubClass"
+	echo 0x01 > "$G/bDeviceProtocol"
+	mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409"
+	echo Linux > "$G/strings/0x409/manufacturer"
+	echo "SM-T585 tablet" > "$G/strings/0x409/product"
+	echo "network and serial" > "$G/configs/c.1/strings/0x409/configuration"
+	echo 500 > "$G/configs/c.1/MaxPower"
+	mkdir -p "$G/functions/ncm.0" "$G/functions/acm.0"
+	echo 02:54:35:85:00:01 > "$G/functions/ncm.0/dev_addr"
+	echo 02:54:35:85:00:02 > "$G/functions/ncm.0/host_addr"
+	ln -s "$G/functions/ncm.0" "$G/configs/c.1/" 2>/dev/null
+	ln -s "$G/functions/acm.0" "$G/configs/c.1/" 2>/dev/null
+	n=0
+	while [ "$n" -lt 20 ]; do
+		for u in /sys/class/udc/*; do
+			[ -e "$u" ] || continue
+			echo "${u##*/}" > "$G/UDC" 2>/dev/null &&
+				boot_stamp "usb ready ${u##*/}" && return
+		done
+		busybox sleep 0.1
+		n=$((n + 1))
+	done
+	boot_stamp "WARN usb has no controller"
+}
+
+wait_fb() {
+	i=0
+	while [ ! -e /dev/fb0 ] && [ "$i" -lt 20 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	[ -e /dev/fb0 ]
+}
+
+wait_touch() {
+	i=0
+	while [ "$i" -lt 5 ]; do
+		for e in /dev/input/event*; do
+			[ -e "$e" ] && return 0
+		done
+		sleep 1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+conf_get() {
+	[ -r "$1" ] || return 1
+	line=$(grep "^$2=" "$1" 2>/dev/null | tail -n 1)
+	[ -n "$line" ] || return 1
+	echo "${line#*=}"
+}
+
+usb_network() {
+	[ -n "$(cat /sys/kernel/config/usb_gadget/tablet/UDC 2>/dev/null)" ] || usb_gadget
+	busybox ifconfig usb0 10.55.0.2 netmask 255.255.255.0 up
+	{
+		echo "interface usb0"
+		echo "start 10.55.0.1"
+		echo "end 10.55.0.1"
+		echo "max_leases 1"
+		echo "lease_file /tmp/udhcpd.leases"
+		echo "pidfile /tmp/udhcpd.pid"
+		echo "option subnet 255.255.255.0"
+	} > /tmp/udhcpd.conf
+	: > /tmp/udhcpd.leases
+	busybox udhcpd -S /tmp/udhcpd.conf
+}
+
+usb_network_off() {
+	kill "$(cat /tmp/udhcpd.pid 2>/dev/null)" 2>/dev/null
+	busybox ifconfig usb0 0.0.0.0 down
+	[ "$(conf_get /mnt/data/linux/bootmenu.conf usb)" != 0 ] ||
+		echo > /sys/kernel/config/usb_gadget/tablet/UDC
+}
+
+mkdir -p /mnt/data /newroot
+DATA_MOUNTED=0
+if [ -n "$DATA_DEV" ] && mount -t ext4 -o rw,noatime "$DATA_DEV" /mnt/data 2>/dev/null; then
+	DATA_MOUNTED=1
+	boot_stamp "data mounted $DATA_DEV"
+else
+	boot_stamp "WARN data mount failed"
+fi
+
+[ "$(conf_get /mnt/data/linux/bootmenu.conf usb)" = 0 ] || usb_gadget
+
+new_address() {
+	r=$(cat /proc/sys/kernel/random/uuid)
+	r=${r%%-*}${r##*-}
+	set -- "$(printf %.2s "$r")"; r=${r#??}
+	while [ $# -lt 5 ]; do set -- "$@" "$(printf %.2s "$r")"; r=${r#??}; done
+	echo "02:$1:$2:$3:$4:$5"
+}
+
+set_addresses() {
+	A=/sys/module/t585_address/parameters
+	F=/mnt/data/linux/addresses.conf
+	[ -d "$A" ] || return
+	if [ ! -s "$F" ]; then
+		[ "$DATA_MOUNTED" = 1 ] || return
+		mkdir -p /mnt/data/linux
+		printf 'wifi=%s\nbluetooth=%s\n' "$(new_address)" "$(new_address)" > "$F.new" &&
+			sync && mv "$F.new" "$F"
+	fi
+	conf_get "$F" wifi > "$A/wifi" && conf_get "$F" bluetooth > "$A/bluetooth" &&
+		boot_stamp "addresses set" || boot_stamp "WARN addresses not set"
+}
+set_addresses
+
+run_charger() {
+	limit=$1; shift
+	/bin/charger --root /mnt/data/linux/charging "$@" 2>/tmp/charger.log &
+	CHARGER_PID=$!
+	WATCH_PID=""
+	if [ "$limit" -gt 0 ]; then
+		( sleep "$limit"; kill -9 "$CHARGER_PID" 2>/dev/null ) &
+		WATCH_PID=$!
+	fi
+	wait "$CHARGER_PID"
+	CHARGER_RC=$?
+	[ -n "$WATCH_PID" ] && kill "$WATCH_PID" 2>/dev/null
+}
+
+show_charging() {
+	CHARGER_RC=2
+	[ -x /bin/charger ] && wait_fb || return
+	[ "$(conf_get /mnt/data/linux/bootmenu.conf charging)" != 0 ] || return
+	run_charger 0 --check "$@"
+	boot_stamp "charging screen exit $CHARGER_RC"
+}
+
+power_off() {
+	busybox umount /mnt/data 2>/dev/null
+	sync
+	busybox poweroff -f 2>/dev/null || echo o > /proc/sysrq-trigger
+	while true; do sleep 1; done
+}
+
+WAKE=$(/bin/charger --wake 2>/dev/null)
+WAKE_RC=$?
+boot_stamp "started by: $WAKE charger=$((WAKE_RC == 0))"
+case " $(cat /proc/cmdline) " in
+	*" androidboot.mode=charger "*) WAKE_RC=0 ;;
+esac
+if [ "$WAKE_RC" = 0 ]; then
+	show_charging
+	[ "$CHARGER_RC" = 1 ] && power_off
+elif [ "$(conf_get /mnt/data/linux/bootmenu.conf charging)" != plug ]; then
+	show_charging --quick
+fi
+
+MENU_ACTION=default
+MENU_IMAGE=""
+DEFAULT_IMG=/mnt/data/linux/rootfs.img
+ANDROID_BOOT=$(conf_get /mnt/data/linux/bootmenu.conf android_boot)
+[ -z "$ANDROID_BOOT" ] && ANDROID_BOOT=BOOT-android-current.img
+if [ "$DATA_MOUNTED" -eq 1 ]; then
+	MENU_ENABLED=$(conf_get /mnt/data/linux/bootmenu.conf enabled)
+	[ -z "$MENU_ENABLED" ] && MENU_ENABLED=1
+	MENU_TIMEOUT=$(conf_get /mnt/data/linux/bootmenu.conf timeout)
+	[ -z "$MENU_TIMEOUT" ] && MENU_TIMEOUT=15
+	case "$MENU_TIMEOUT" in
+		''|*[!0-9]*) MENU_TIMEOUT=15 ;;
+	esac
+	if [ "$MENU_ENABLED" != "0" ] && [ ! -e /cache/bootmenu.disabled ] && [ -x /bin/bootmenu ]; then
+		if wait_fb; then
+			wait_touch || true
+			boot_stamp "bootmenu start"
+			while true; do
+			if [ "$MENU_TIMEOUT" -gt 0 ]; then
+				MENU_WATCHDOG=$((MENU_TIMEOUT + 30))
+			else
+				MENU_WATCHDOG=300
+			fi
+			/bin/bootmenu --root /mnt/data/linux --out /tmp/bootmenu-choice --timeout "$MENU_TIMEOUT" &
+			MENU_PID=$!
+			(
+				sleep "$MENU_WATCHDOG"
+				if kill -0 "$MENU_PID" 2>/dev/null; then
+					boot_stamp "bootmenu watchdog kill pid=$MENU_PID"
+					kill -9 "$MENU_PID" 2>/dev/null
+				fi
+			) &
+			MENU_WATCH_PID=$!
+			wait "$MENU_PID"
+			MENU_RC=$?
+			kill "$MENU_WATCH_PID" 2>/dev/null
+			wait "$MENU_WATCH_PID" 2>/dev/null
+			boot_stamp "bootmenu exit $MENU_RC"
+			if [ "$MENU_RC" = 12 ]; then
+				show_charging
+				[ "$CHARGER_RC" = 0 ] || break
+				MENU_TIMEOUT=0
+				continue
+			fi
+			[ "$MENU_RC" = 14 ] || break
+			while run_charger 600 --pick; [ "$CHARGER_RC" = 20 ]; do
+				usb_network
+				run_charger 1800 --receive
+				usb_network_off
+			done
+			boot_stamp "theme page exit $CHARGER_RC"
+			MENU_TIMEOUT=0
+			done
+			case "$MENU_RC" in
+				0)
+					MENU_IMAGE=$(cat /tmp/bootmenu-choice 2>/dev/null)
+					case "$MENU_IMAGE" in
+						/mnt/data/linux/*) MENU_ACTION=image ;;
+						*) MENU_ACTION=default ;;
+					esac
+					;;
+				10) MENU_ACTION=rescue ;;
+				11) MENU_ACTION=recovery ;;
+				12) MENU_ACTION=poweroff ;;
+				13) MENU_ACTION=android ;;
+				15) MENU_ACTION=install ;;
+				*) MENU_ACTION=default ;;
+			esac
+		else
+			boot_stamp "bootmenu skipped: no fb0"
+		fi
+	else
+		boot_stamp "bootmenu disabled"
+	fi
+else
+	boot_stamp "bootmenu skipped: no data"
+fi
+
+case "$MENU_ACTION" in
+	android)
+		boot_stamp "action android flash"
+		case "$ANDROID_BOOT" in
+			/*) ANDROID_IMG="$ANDROID_BOOT" ;;
+			*) ANDROID_IMG="/mnt/data/linux/$ANDROID_BOOT" ;;
+		esac
+		BOOT_DEV=$(part BOOT)
+		if [ ! -b "$BOOT_DEV" ]; then
+			boot_stamp "no BOOT partition found"
+			echo "android no BOOT partition" > /tmp/problem
+			MENU_ACTION=rescue
+		elif [ ! -f "$ANDROID_IMG" ]; then
+			boot_stamp "android image missing $ANDROID_IMG"
+			echo "android the backup file is missing" > /tmp/problem
+			MENU_ACTION=rescue
+		else
+			ANDROID_SIZE=$(busybox wc -c < "$ANDROID_IMG" 2>/dev/null)
+			ANDROID_HDR=$(busybox head -c 8 "$ANDROID_IMG" 2>/dev/null)
+			if [ "$ANDROID_SIZE" -gt 33554432 ]; then
+				boot_stamp "android image too large size=$ANDROID_SIZE $ANDROID_IMG"
+				echo "android the backup file is too large" > /tmp/problem
+				MENU_ACTION=rescue
+			elif [ "$ANDROID_HDR" != "ANDROID!" ]; then
+				boot_stamp "android image bad header $ANDROID_IMG"
+				echo "android the backup file is damaged" > /tmp/problem
+				MENU_ACTION=rescue
+			fi
+			if [ "$MENU_ACTION" = "android" ]; then
+				boot_stamp "android flash start $ANDROID_IMG"
+				busybox dd if="$ANDROID_IMG" of="$BOOT_DEV" bs=1048576 2>/dev/null
+				FLASH_RC=$?
+				busybox sync
+				if [ "$FLASH_RC" -eq 0 ]; then
+					boot_stamp "android flash ok; rebooting"
+					busybox reboot -f 2>/dev/null || echo b > /proc/sysrq-trigger
+					while true; do sleep 1; done
+				fi
+				boot_stamp "android flash failed rc=$FLASH_RC"
+				echo "android writing failed. DO NOT RESTART, restore from the PC" > /tmp/problem
+				MENU_ACTION=rescue
+			fi
+		fi
+		;;
+	recovery)
+		boot_stamp "action recovery"
+		sync
+		busybox reboot -f recovery 2>/dev/null || echo b > /proc/sysrq-trigger
+		while true; do sleep 1; done
+		;;
+	poweroff)
+		boot_stamp "action poweroff"
+		sync
+		busybox poweroff -f 2>/dev/null || echo o > /proc/sysrq-trigger
+		while true; do sleep 1; done
+		;;
+esac
+
+give_modules() {
+	k=$(uname -r)
+	from=/mnt/data/linux/modules/$k
+	to=/newroot/lib/modules
+	[ -L /newroot/lib ] && to=/newroot/usr/lib/modules
+	[ -d "$from" ] && [ ! -e "$to/$k" ] || return 0
+	mkdir -p "$to"
+	rm -rf "$to/.new-$k"
+	if busybox cp -r "$from" "$to/.new-$k" && mv "$to/.new-$k" "$to/$k"; then
+		boot_stamp "modules $k copied"
+	else
+		rm -rf "$to/.new-$k"
+		boot_stamp "WARN modules $k not copied"
+	fi
+	sync
+}
+
+problem() { [ -s /tmp/problem ] || echo "$1 ${2##*/}" > /tmp/problem; }
+
+try_rootfs() {
+	img="$1"
+	[ -n "$img" ] || return 1
+	[ -f "$img" ] || { boot_stamp "rootfs missing $img"; problem missing "$img"; return 1; }
+	[ -e /dev/loop-control ] || mknod /dev/loop-control c 10 237 2>/dev/null
+	[ -e /dev/loop0 ] || mknod /dev/loop0 b 7 0 2>/dev/null
+	LOOP=$(busybox losetup -f 2>/dev/null)
+	if [ -z "$LOOP" ]; then
+		boot_stamp "rootfs no free loop $img"
+		problem loop "$img"
+		return 1
+	fi
+	if ! busybox losetup "$LOOP" "$img" 2>/dev/null; then
+		boot_stamp "rootfs losetup failed $img"
+		problem loop "$img"
+		return 1
+	fi
+	if busybox mount -t ext4 -o rw,noatime "$LOOP" /newroot 2>/dev/null; then
+		if [ -x /newroot/sbin/init ]; then
+			give_modules
+			boot_stamp "rootfs switch_root $img $LOOP"
+			textscreen on 2>/dev/null
+			busybox mount --move /proc /newroot/proc
+			busybox mount --move /sys /newroot/sys
+			busybox mount --move /dev /newroot/dev
+			exec busybox switch_root /newroot /sbin/init
+		fi
+		boot_stamp "rootfs no /sbin/init $img"
+		problem noinit "$img"
+		busybox umount /newroot 2>/dev/null
+	else
+		boot_stamp "rootfs mount failed $img"
+		problem damaged "$img"
+	fi
+	busybox losetup -d "$LOOP" 2>/dev/null
+	return 1
+}
+
+if [ "$MENU_ACTION" = "install" ]; then
+	boot_stamp "action install a distro"
+	echo /mnt/data/linux/installer/install.sh > /tmp/autorun
+elif [ "$MENU_ACTION" = "rescue" ]; then
+	boot_stamp "action rescue shell"
+elif [ "$MENU_ACTION" = "image" ]; then
+	boot_stamp "trying selected $MENU_IMAGE"
+	try_rootfs "$MENU_IMAGE" || true
+	if [ "$MENU_IMAGE" != "$DEFAULT_IMG" ]; then
+		boot_stamp "fallback default $DEFAULT_IMG"
+		try_rootfs "$DEFAULT_IMG" || true
+	fi
+else
+	boot_stamp "trying default $DEFAULT_IMG"
+	try_rootfs "$DEFAULT_IMG" || true
+fi
+echo "ROOTFS NOT AVAILABLE; staying in initramfs"
+if [ "$DATA_MOUNTED" = 0 ] || [ -s /tmp/problem ]; then
+	echo /bin/diagnose > /tmp/autorun
+fi
+boot_stamp "initramfs rescue"
+
+hwclock -s 2>/dev/null || true
+if [ -r /etc/hostname ]; then
+	HN=$(cat /etc/hostname)
+	[ -n "$HN" ] && echo "$HN" > /proc/sys/kernel/hostname
+fi
+mkdir -p /cache
+if [ "$CACHE_MOUNTED" -eq 1 ] || { [ -n "$CACHE_DEV" ] && mount -t ext4 -o rw "$CACHE_DEV" /cache 2>/dev/null; }; then
+	exec >>/cache/wifi-debug.log 2>&1
+	echo "=== wifi debug boot $(date) ==="
+else
+	echo "cache mount failed; logging to console"
+fi
+
+STATUS=/tmp/mainline-status
+EVENTS=/tmp/mainline-events
+: > "$EVENTS"
+
+mkdir -p /root /etc
+for a in $(busybox --list); do
+	[ -e "/bin/$a" ] || busybox ln -s busybox "/bin/$a"
+done
+
+start_netshell() {
+	[ "$(conf_get /mnt/data/linux/bootmenu.conf remote_shell)" = 1 ] &&
+		: > /tmp/wifi-shell
+	usb_network
+	while true; do
+		/bin/netshell 4444 usb0 wlan0 /tmp/wifi-shell
+		echo "netshell exited $?"
+		busybox sleep 1
+	done
+}
+start_netshell &
+
+RESCUE_TERM=0
+if [ -x /bin/rescueterm ] && /bin/rescueterm --check; then
+	RESCUE_TERM=1
+	(
+		fails=0
+		while [ "$fails" -lt 5 ]; do
+			/bin/rescueterm
+			echo "rescueterm exited $?"
+			fails=$((fails + 1))
+			sleep 1
+		done
+	) &
+fi
+draw_status() {
+	if [ "$RESCUE_TERM" -eq 0 ] && [ -x /bin/fbwrite ]; then
+		/bin/fbwrite --status "$1" >/dev/null 2>&1
+	fi
+}
+say() {
+	echo "$*"
+	echo "$*" >> "$EVENTS"
+	draw_status "$EVENTS"
+}
+
+get_ip()
+{
+	line=$(ifconfig wlan0 2>/dev/null | grep 'inet addr:')
+	if [ -z "$line" ]; then
+		line=$(ifconfig wlan0 2>/dev/null | grep 'inet ')
+	fi
+	if [ -z "$line" ]; then
+		return
+	fi
+	case "$line" in
+		*addr:*) ip=${line#*addr:} ;;
+		*inet\ *) ip=${line#*inet\ } ;;
+		*) ip=$line ;;
+	esac
+	ip=${ip%% *}
+	echo "$ip"
+}
+
+show_live()
+{
+	now=$(date +%H:%M:%S 2>/dev/null)
+	read -r up _ < /proc/uptime
+	up=${up%%.*}
+	h=$((up / 3600))
+	m=$(((up % 3600) / 60))
+	s=$((up % 60))
+	u=$(printf '%02d:%02d:%02d' "$h" "$m" "$s")
+	ip=$(get_ip)
+	if [ -e /sys/class/net/wlan0 ]; then
+		if [ -n "$ip" ]; then
+			wlan="OK $ip"
+		else
+			wlan="FAIL NO IP"
+		fi
+	else
+		wlan="FAIL NO DEV"
+	fi
+	if grep -q ':115C ' /proc/net/tcp 2>/dev/null || grep -q ':115C ' /proc/net/tcp6 2>/dev/null; then
+		shell="OK"
+	else
+		shell="FAIL"
+	fi
+	if [ -s /var/run/wpa_supplicant.pid ] && kill -0 "$(cat /var/run/wpa_supplicant.pid)" 2>/dev/null; then
+		wpa="RUNNING"
+	else
+		wpa="FAIL"
+	fi
+	{
+		echo "UPTIME $u"
+		echo "TIME $now"
+		echo "WLAN0 $wlan"
+		echo "SHELL 4444 $shell"
+		echo "WPA $wpa"
+		echo "---"
+		tail -n 8 "$EVENTS" 2>/dev/null
+	} > "$STATUS"
+	if [ "$wlan" != "$last_wlan" ]; then
+		echo "LIVE WLAN0 $wlan" >> /cache/wifi-debug.log
+		last_wlan=$wlan
+	fi
+	if [ "$shell" != "$last_shell" ]; then
+		echo "LIVE SHELL 4444 $shell" >> /cache/wifi-debug.log
+		last_shell=$shell
+	fi
+	if [ "$wpa" != "$last_wpa" ]; then
+		echo "LIVE WPA $wpa" >> /cache/wifi-debug.log
+		last_wpa=$wpa
+	fi
+	draw_status "$STATUS"
+}
+echo 1 > /proc/sys/kernel/sysrq 2>/dev/null
+say "BOOTING MAINLINE"
+
+if [ -e /dev/fb0 ]; then
+	say "DRM FB0 OK"
+else
+	say "FB0 MISSING"
+fi
+
+say "LOADING TOUCH"
+[ -d /sys/module/stmfts ] || \
+	insmod "/lib/modules/$KVER/kernel/stmfts.ko" || say "MODULE stmfts FAILED"
+sleep 1
+if [ -e /dev/input/event0 ]; then
+	say "TOUCH OK"
+else
+	say "TOUCH MISSING"
+fi
+if [ "$RESCUE_TERM" -eq 0 ] && [ -x /bin/fbbutton ]; then
+	(
+		while true; do
+			/bin/fbbutton
+			echo "[$(date +%s)] supervisor: fbbutton exited $?" >> /cache/button.log
+			sleep 1
+			done
+	) &
+fi
+
+write_wifi_conf()
+{
+	conf=/mnt/data/linux/bootmenu.conf
+	name=$(conf_get "$conf" wifiname | busybox tr -d '\r')
+	pass=$(conf_get "$conf" password | busybox tr -d '\r')
+	[ -n "$name" ] || { say "NO WIFINAME IN BOOTMENU.CONF"; return; }
+	hex=$(printf '%s' "$name" | busybox od -An -v -tx1 | busybox tr -d ' \n')
+	(
+		umask 077
+		busybox rm -f /etc/wpa_supplicant.conf
+		{
+			echo "ctrl_interface=DIR=/var/run/wpa_supplicant"
+			echo "network={"
+			echo "	ssid=$hex"
+			echo "	scan_ssid=1"
+			if [ -n "$pass" ]; then
+				printf '\tpsk="%s"\n' "$pass"
+				echo "	key_mgmt=WPA-PSK"
+			else
+				echo "	key_mgmt=NONE"
+			fi
+			echo "}"
+		} > /etc/wpa_supplicant.conf
+	)
+	say "WIFI NAME FROM BOOTMENU.CONF"
+}
+
+load_wifi()
+{
+	say "LOADING WIFI"
+	for m in rfkill libarc4 cfg80211 mac80211 ath ath10k_core ath10k_sdio; do
+		insmod "/lib/modules/$KVER/kernel/$m.ko" || \
+			say "MODULE $m FAILED"
+	done
+	i=0
+	while [ ! -e /sys/class/net/wlan0 ] && [ "$i" -lt 20 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	if [ ! -e /sys/class/net/wlan0 ]; then
+		say "WLAN0 MISSING"
+		dmesg | tail -n 40
+		return
+	fi
+	say "WLAN0 OK"
+	ifconfig wlan0 up
+
+	mkdir -p /var/run/wpa_supplicant /var/log
+	if [ ! -x /bin/wpa_supplicant ]; then
+		say "WPA MISSING"
+		return
+	fi
+
+	write_wifi_conf
+	say "WPA START"
+	/bin/wpa_supplicant -B -Dnl80211 -iwlan0 -c/etc/wpa_supplicant.conf \
+		-P/var/run/wpa_supplicant.pid -f/var/log/wpa_supplicant.log
+	sleep 12
+	cat /var/log/wpa_supplicant.log >> /cache/wpa_supplicant.log 2>/dev/null
+	if [ -s /var/run/wpa_supplicant.pid ] && kill -0 "$(cat /var/run/wpa_supplicant.pid)" 2>/dev/null; then
+		say "WPA RUNNING"
+	else
+		say "WPA EXITED"
+	fi
+	if [ -s /var/log/wpa_supplicant.log ]; then
+		tail -n 3 /var/log/wpa_supplicant.log | while IFS= read -r line; do
+			say "WPA: $line"
+		done
+	fi
+	ifconfig wlan0
+	udhcpc -i wlan0 -s /etc/udhcpc.script -b
+	sleep 10
+	ifconfig wlan0
+	if [ -n "$(get_ip)" ]; then
+		say "IP OK $(get_ip)"
+	else
+		say "NO DHCP"
+	fi
+	say "PRESS BUTTON FOR RECOVERY"
+}
+
+load_wifi
+say "DEBUG UI WAITING"
+show_live
+while true; do
+	sleep 2
+	show_live
+done

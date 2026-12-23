@@ -1,0 +1,5 @@
+* -text
+/kernel/** linguist-vendored
+*.anim binary
+*.bin binary
+*.wasm binary

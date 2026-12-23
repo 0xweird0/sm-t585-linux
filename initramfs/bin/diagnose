@@ -1,0 +1,127 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+
+D=${D:-/mnt/data}
+MOUNTS=${MOUNTS:-/proc/mounts}
+PROBLEM=${PROBLEM:-/tmp/problem}
+LOG=${LOG:-/cache/diagnose.log}
+if [ -z "${P:-}" ]; then
+	P=$(grep -lx PARTNAME=USERDATA /sys/class/block/mmcblk0p*/uevent 2>/dev/null | head -n 1)
+	P=${P%/uevent}
+	P=${P:+/dev/${P##*/}}
+fi
+
+hex() { dd if="$P" bs=1 skip="$1" count="$2" 2>/dev/null | od -An -v -tx1 | tr -d ' \n'; }
+
+android() {
+	echo
+	echo "Back to Android, from the PC:"
+	echo "  1. Connect the USB cable"
+	echo "  2. python3 boot-backup.py restore"
+	echo "Or tap Recovery and restore Boot in TWRP."
+}
+
+format() {
+	echo "  Tap Recovery. In TWRP: Wipe, Format Data."
+	echo "  THIS DELETES EVERYTHING on the tablet."
+}
+
+check_data() {
+	if [ -z "$P" ] || [ ! -e "$P" ]; then
+		echo "PROBLEM: the storage of the tablet was not found."
+		echo "What to do: turn it off, wait 10 seconds, start again."
+		echo "Always the same? The storage chip may be broken."
+		return
+	fi
+	if ! dd if="$P" of=/dev/null bs=4096 count=256 2>/dev/null; then
+		echo "PROBLEM: the storage gives read errors."
+		echo "The storage chip may be broken. Save your files first."
+		return
+	fi
+	if [ "$(hex 1080 2)" = 53ef ]; then
+		echo "PROBLEM: /data is damaged. It is ext4, but does not open."
+		dmesg 2>/dev/null | grep "EXT4-fs.*${P##*/}" | tail -n 2 | cut -c1-120
+		if mount -t ext4 -o ro,noload "$P" "$D" 2>/dev/null; then
+			echo "Your files can still be read: $D (read only)."
+			echo "Copy the important ones first."
+		fi
+		echo "What to do:"
+		echo "  Tap Recovery. In TWRP: Wipe, Advanced Wipe, Data,"
+		echo "  Repair or Change File System, Repair File System."
+		return
+	fi
+	if [ "$(hex 1024 4)" = 1020f5f2 ]; then
+		echo "PROBLEM: /data is f2fs. The boot menu needs ext4."
+		echo "What to do:"
+		echo "  Save your files. Tap Recovery. In TWRP: Wipe,"
+		echo "  Advanced Wipe, Data, Change File System, EXT4."
+		echo "  THIS DELETES EVERYTHING in /data."
+		return
+	fi
+	size=${SECTORS:-$(cat "/sys/class/block/${P##*/}/size" 2>/dev/null)}
+	if [ -n "$size" ] && [ "$(hex $((size * 512 - 16384)) 4)" = c4b1b5d0 ]; then
+		echo "PROBLEM: /data is encrypted by Android."
+	else
+		echo "PROBLEM: /data is not ext4. Android probably encrypted it,"
+		echo "or it is erased."
+	fi
+	echo "What to do, to keep your files: go back to Android."
+	echo "What to do, to use Linux:"
+	format
+}
+
+check_linux() {
+	n=0
+	for f in "$D"/linux/images/*.img "$D"/linux/rootfs.img; do [ -f "$f" ] && n=$((n + 1)); done
+	echo "Linux systems: $n"
+	if [ -f "$D/linux/BOOT-android-current.img" ]; then
+		echo "Android boot backup: yes"
+	else
+		echo "Android boot backup: NOT FOUND in /data/linux"
+	fi
+	free=$(df -k "$D" 2>/dev/null | awk 'END { print int($(NF - 2) / 1024) }')
+	echo "Free space: ${free:-?} MB"
+	[ "${free:-999}" -ge 100 ] || echo "PROBLEM: the storage is full. Delete something."
+	why= name=
+	[ -s "$PROBLEM" ] && read -r why name < "$PROBLEM"
+	case $why in
+	missing)
+		if [ "$n" = 0 ]; then
+			echo "No Linux is installed yet."
+			echo "What to do: type reboot, then tap Install a distro."
+		else
+			echo "PROBLEM: $name does not exist."
+			echo "What to do: type reboot, and choose another line."
+		fi ;;
+	damaged)
+		echo "PROBLEM: the file of $name does not open."
+		echo "It is damaged, or its copy or install stopped too early."
+		echo "What to do: start another system, or install it again." ;;
+	noinit)
+		echo "PROBLEM: $name opens, but has no system in it (/sbin/init)."
+		echo "What to do: install it again." ;;
+	loop)
+		echo "PROBLEM: $name could not be connected. Type reboot." ;;
+	android)
+		echo "PROBLEM: Flash Android boot did not work: $name" ;;
+	*)
+		echo "No problem found." ;;
+	esac
+}
+
+{
+	echo "== Diagnose"
+	if grep -q " $D ext4 rw" "$MOUNTS" 2>/dev/null; then
+		echo "/data: OK"
+		check_linux
+	else
+		check_data
+	fi
+	android
+	echo
+} > /tmp/diagnose.txt 2>&1
+cat /tmp/diagnose.txt
+cat /tmp/diagnose.txt > "$LOG" 2>/dev/null
+exit 0

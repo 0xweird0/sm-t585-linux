@@ -1,0 +1,20 @@
+#!/sbin/sh
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+D=/tmp/t585-linux
+rm -rf "$D"
+mkdir -p "$D"
+{
+	if unzip -oq "$3" -d "$D"; then
+		sh "$D/install-on-tablet.sh"
+		echo $? > "$D/rc"
+	else
+		echo "The zip is damaged. Copy it again."
+	fi
+} 2>&1 | while IFS= read -r line; do
+	printf 'ui_print %s\nui_print\n' "$line"
+done > "/proc/self/fd/$2"
+rc=$(cat "$D/rc" 2>/dev/null)
+rm -rf "$D"
+exit "${rc:-1}"

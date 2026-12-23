@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0
+description="Modem of the Galaxy Tab A 10.1 LTE"
+supervisor=supervise-daemon
+command=/usr/local/lib/t585-modem/modemd-mbim.py
+respawn_delay=30
+respawn_max=5
+export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+
+depend() {
+	need localmount
+	after udev-settle
+	before modemmanager
+}
+
+stop_post() {
+	modprobe -r t585-modem 2>/dev/null || true
+}

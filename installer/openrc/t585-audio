@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0
+description="SM-T585 audio mixer setup"
+
+depend() {
+	need localmount
+	after modules udev-settle alsa
+}
+
+start() {
+	ebegin "Setting up the speaker and microphone"
+	/usr/local/bin/gtaxllte-audio-init.sh
+	eend $?
+}

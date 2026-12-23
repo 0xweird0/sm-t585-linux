@@ -1,0 +1,29 @@
+# Where the distros come from. One per line, fields between "|":
+#
+#   id | name | kind | link | check | package manager
+#
+# kind   debootstrap  built from the packages at the link, signatures checked
+#        apk          the same for Alpine
+#        tar          a packed system
+#        oci          a packed container image, the system is its biggest part
+# check  sha256 of the file, "sig:KEY" for LINK.sig made with keys/KEY.gpg, or
+#        "packages": each package is signed
+#
+# Package managers, what install.sh runs in the new system:
+#   apt     apt-get update; apt-get install PACKAGES       Debian, Ubuntu
+#   pacman  pacman -Syu; pacman -S PACKAGES                Arch
+#   apk     apk update; apk add PACKAGES                   Alpine
+#   dnf     dnf install PACKAGES                           Fedora
+#
+# A new version of Ubuntu, Fedora or the helper needs its new sha256 here.
+# Then run scripts/check-distros.py: are all packages in shell.txt still there?
+
+debian | Debian 13        | debootstrap | https://deb.debian.org/debian trixie | packages | apt
+ubuntu | Ubuntu 26.04     | tar | https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz | 5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd | apt
+arch   | Arch Linux ARM   | tar | http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz | sig:archlinuxarm | pacman
+alpine | Alpine 3.25      | apk | https://dl-cdn.alpinelinux.org/alpine/v3.25 | packages | apk
+fedora | Fedora 44        | oci | https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Container/aarch64/images/Fedora-Container-Base-Generic-44-1.7.aarch64.oci.tar.xz | eca19542a48a8e39b84e869713a1fa2408cbcc578de26c25ae72e3334ef968c1 | dnf
+
+# Not a choice: the small system with the tools for all of this. Works in
+# /data/linux/tmp and is deleted at the end.
+helper | Alpine helper    | tar | https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz | ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964 | apk

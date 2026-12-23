@@ -1,0 +1,12 @@
+Programs and files from others in this repository and in its releases. Each keeps
+its own licence.
+
+Linux 7.3.10            GPL-2.0       https://kernel.org
+BusyBox 1.37.0          GPL-2.0       https://busybox.net
+GNU nano 9.4            GPL-3.0       https://nano-editor.org
+ncurses 6.6             MIT           https://invisible-island.net/ncurses
+wpa_supplicant 2.10     BSD-3-Clause  https://w1.fi/wpa_supplicant
+wireless-regdb          ISC           https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git
+ath10k firmware         Qualcomm Atheros licence, https://gitlab.com/kernel-firmware/linux-firmware
+dtbtool-exynos          The Linux Foundation, notice in the file
+DejaVu Sans Mono        DejaVu Fonts licence, https://dejavu-fonts.github.io

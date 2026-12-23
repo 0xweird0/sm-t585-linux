@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Sound
+Comment=Starts PipeWire where systemd does not
+Exec=/usr/local/bin/t585-sound
+NoDisplay=true

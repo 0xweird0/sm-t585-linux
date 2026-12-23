@@ -1,0 +1,16 @@
+# Settings of the boot menu: /data/linux/bootmenu.conf
+
+# Wi-Fi for "Install a distro" and the rescue shell. Big and small letters count.
+wifiname=
+password=
+
+# The word in the snow, up to 16 letters
+logo=0xWeird0
+
+# What starts by itself, and after how many seconds. 0 waits for you.
+default=debian.img
+timeout=0
+
+# Your backup of Android's boot image, in /data/linux.
+# "Flash Android boot" writes it back, so you can always return to Android.
+android_boot=BOOT-android-current.img

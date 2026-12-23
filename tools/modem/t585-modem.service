@@ -1,0 +1,19 @@
+[Unit]
+Description=Modem of the Galaxy Tab A 10.1 LTE
+ConditionFirmware=device-tree-compatible(samsung,gtaxllte)
+Before=ModemManager.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/lib/t585-modem/modemd-mbim.py
+ExecStopPost=-/sbin/modprobe -r t585-modem
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+Restart=on-failure
+RestartSec=10
+RestartSteps=6
+RestartMaxDelaySec=300
+RestartPreventExitStatus=78
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

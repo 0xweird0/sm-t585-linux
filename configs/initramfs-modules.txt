@@ -1,0 +1,11 @@
+rfkill
+libarc4
+cfg80211
+mac80211
+ath
+ath10k_core
+ath10k_sdio
+stmfts
+sm5703-fuel-gauge
+extcon-sm5502
+sm5703-charger

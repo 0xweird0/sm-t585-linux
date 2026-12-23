@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- Copyright (C) 2026 0xweird0, https://github.com/0xweird0/sm-t585-linux -->
+<html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>Charging animation maker</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--bg:#000;--ink:#f6f1e1;--sun:#ffd21f;--line:#5c543a;--soft:#29240f;--paper:#12100a;--bad:#ff8f7a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,"Segoe UI",system-ui,sans-serif}
+main{display:grid;grid-template-columns:minmax(280px,440px) minmax(0,640px);gap:clamp(24px,5vw,72px);justify-content:center;padding:28px max(16px,3vw) 72px}
+h1{font:700 clamp(34px,4vw,46px)/1 "Barlow Condensed","Arial Narrow",sans-serif;margin:0 0 22px}
+h2{font:700 25px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;margin:0 0 12px}
+section{padding:0 0 26px;margin:0 0 24px;border-bottom:1px solid var(--line)}
+section:last-child{border:0;margin:0}
+.left{position:sticky;top:20px;align-self:start}
+.tablet{position:relative;width:min(100%,calc((100vh - 190px)*.625));margin:auto;border:solid #24211a;border-width:26px 13px;border-radius:24px;background:#000;touch-action:none;cursor:grab}
+.tablet:active{cursor:grabbing}
+.tablet canvas{display:block;width:100%;aspect-ratio:5/8}
+#num{position:absolute;inset:0;height:100%}
+#pic{image-rendering:pixelated}
+.drop{outline:6px dashed var(--sun);outline-offset:8px}
+.row{display:grid;grid-template-columns:132px minmax(0,1fr) 74px;gap:12px;align-items:center;min-height:44px}
+.row>span:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.wide{grid-template-columns:132px minmax(0,1fr)}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+button,.file{font:600 15px/1.2 inherit;font-family:inherit;min-height:44px;padding:0 16px;border:2px solid var(--line);border-radius:9px;background:none;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;font-size:15px;font-weight:600}
+button:hover,.file:hover{background:var(--soft)}
+button[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:#000}
+button.go,.file.go{background:var(--sun);border-color:var(--sun);color:#000;min-height:52px;padding:0 24px;font-size:17px}
+button.go:hover,.file.go:hover{background:#ffe680}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible,.file:focus-within{outline:3px solid var(--sun);outline-offset:3px}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--sun)}
+input[type=text],input[type=number],select{font:inherit;width:100%;min-height:44px;padding:0 12px;border:2px solid var(--line);border-radius:9px;background:var(--paper);color:var(--ink)}
+input[type=color]{width:74px;height:44px;padding:3px;border:2px solid var(--line);border-radius:9px;background:var(--paper)}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--sun);margin:0}
+label.check{display:flex;gap:10px;align-items:center;min-height:44px}
+.file input{position:absolute;opacity:0;width:1px}
+p{margin:0 0 12px;max-width:62ch}
+#size{font:700 40px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+#msg{min-height:1.5em;font-weight:600}#msg.bad{color:var(--bad)}
+progress{width:100%;height:14px;accent-color:var(--sun)}
+[hidden]{display:none!important}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}.left{position:static}.tablet{width:min(300px,78vw)}}
+</style></head><body><main>
+<div class="left">
+ <div class="tablet" id="tablet"><canvas id="pic"></canvas><canvas id="num" width="600" height="960"></canvas></div>
+ <div class="row" style="margin-top:14px"><label for="pct">Battery</label><input id="pct" type="range" min="0" max="100" value="64"><span id="pctV"></span></div>
+ <div class="pick"><button id="play" type="button">Play a whole charge</button></div>
+</div>
+<div>
+<h1>Charging animation maker</h1>
+
+<section><h2>Picture</h2>
+ <div class="pick"><label class="file go">Open a video, GIF or picture<input id="file" type="file" accept="image/*,video/*,.gif,.mkv"></label></div>
+ <p id="clipInfo">Or drop a file on this page, or start from one of these:</p>
+ <div class="pick" id="sources"></div>
+ <div id="clipBox" hidden>
+  <div class="row"><label for="start">Start at</label><input id="start" type="range" min="0" max="0" step="0.1" value="0"><span id="startV"></span></div>
+  <div class="row"><label for="side">Left or right</label><input id="side" type="range" min="0" max="1" step="0.01" value="0.5"><span></span></div>
+  <label class="check"><input id="whole" type="checkbox">Show the whole picture, with black edges</label>
+ </div>
+</section>
+
+<section><h2>While it charges</h2>
+ <p>The battery changes the picture. Press play to watch a whole charge.</p>
+ <div class="pick" id="effects"></div>
+ <p id="fxInfo"></p>
+ <label class="check"><input id="breathe" type="checkbox" checked>The light breathes, faster with a stronger charger</label>
+ <label class="check"><input id="touch" type="checkbox" checked>A finger makes ripples</label>
+ <label class="check"><input id="speed" type="checkbox">A stronger charger plays the video faster</label>
+</section>
+
+<section><h2>Style</h2>
+ <div class="pick" id="styles"></div>
+ <div class="row" id="cellBox"><label for="cell">Block size</label><input id="cell" type="range" min="4" max="60" value="16"><span id="cellV"></span></div>
+ <div class="row wide" id="setBox"><label for="chars">Characters</label><select id="chars"><option value=" .'`^,:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$">Photo</option><option value=" .:-=+*#%@">Simple</option><option value=" ░▒▓█">Blocks</option><option value="01">0 and 1</option></select></div>
+ <div class="row"><label for="bright">Brightness</label><input id="bright" type="range" min="20" max="200" value="100"><span id="brightV"></span></div>
+ <div class="row"><label for="contrast">Contrast</label><input id="contrast" type="range" min="40" max="220" value="100"><span id="contrastV"></span></div>
+ <div class="row"><label for="sat">Colour</label><input id="sat" type="range" min="0" max="250" value="100"><span id="satV"></span></div>
+</section>
+
+<section><h2>Battery number</h2>
+ <p>Drag it on the tablet to move it.</p>
+ <div class="row wide"><label for="font">Font</label><select id="font"></select></div>
+ <div class="row wide" id="ownBox" hidden><label for="own">Font name</label><input id="own" type="text" placeholder="A font on this computer, such as Ubuntu"></div>
+ <div class="pick"><label class="file">Use a font file<input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2"></label></div>
+ <div class="row"><label for="nsize">Size</label><input id="nsize" type="range" min="50" max="620" value="210"><span id="nsizeV"></span></div>
+ <div class="row wide"><label for="ncol">Colour</label><input id="ncol" type="color" value="#ffffff"></div>
+ <label class="check"><input id="percent" type="checkbox" checked>Show the % sign</label>
+</section>
+
+<section><h2>Quality</h2>
+ <div class="pick" id="presets"></div>
+ <div class="row"><label for="wsel">Sharpness</label><input id="wsel" type="range" min="0" max="4" value="3"><span id="wselV"></span></div>
+ <div class="row"><label for="fps">Pictures a second</label><input id="fps" type="range" min="5" max="30" value="12"><span id="fpsV"></span></div>
+ <div class="row"><label for="secs">Length</label><input id="secs" type="range" min="1" max="12" step="0.5" value="3.5"><span id="secsV"></span></div>
+ <div class="row"><label for="cols">Colours</label><input id="cols" type="range" min="3" max="8" value="8"><span id="colsV"></span></div>
+ <div class="row"><label for="hold">Remove noise</label><input id="hold" type="range" min="0" max="60" value="10"><span id="holdV"></span></div>
+ <label class="check"><input id="dither" type="checkbox">Smooth gradients (bigger file)</label>
+ <div class="row wide" style="margin-top:12px"><span>Expected size</span><span id="size" aria-live="polite"></span></div>
+ <div class="row" style="grid-template-columns:132px 110px auto"><label for="max">At most (MB)</label><input id="max" type="number" min="1" max="60" value="6"><button id="fit" type="button">Fit to this size</button></div>
+</section>
+
+<section><h2>Save</h2>
+ <div class="row wide"><label for="name">Name</label><input id="name" type="text" maxlength="23" value="My theme"></div>
+ <div class="pick" style="margin-top:12px"><button class="go" id="make" type="button">Make the .anim file</button><button id="stop" type="button" hidden>Stop</button></div>
+ <progress id="bar" max="1" value="0" hidden></progress>
+ <div class="pick" id="after" hidden><button id="keep" type="button">Save to the themes folder</button><button id="send" type="button">Send to tablet</button><button id="down" type="button">Download</button></div>
+ <p id="msg" role="status"></p>
+</section>
+</div></main>
+<iframe id="gallery" src="/builtin" hidden title="Built-in animations"></iframe>
+<script src="anim.js"></script>
+<script>
+"use strict";
+const $ = i => document.getElementById(i), WIDTHS = [240, 300, 400, 600, 800], T = Math.PI * 2;
+const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+const ctxOf = (c, read) => c.getContext("2d", read ? { willReadFrequently: true } : {});
+const rnd = i => { const v = Math.sin(i * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
+
+const S = { src: "built:0", style: "none", clip: null, frames: null, pal: null, place: null, fontFile: null, file: null };
+const num = id => +$(id).value;
+const Q = () => {
+	const w = WIDTHS[num("wsel")], fps = num("fps");
+	return { w, h: w * 8 / 5, fps, loop: Math.max(1, Math.round(num("secs") * fps)), colours: 2 ** num("cols"),
+		hold: num("hold"), dither: $("dither").checked ? 14 : 0 };
+};
+const isBuilt = () => S.src.startsWith("built:");
+const EFFECTS = [["0", "None", "The picture stays as it is."], ["2", "Fireflies", "Lights fly up from the charging port. Each one lands and becomes a piece of the picture."], ["3", "Dawn", "It starts at night, under the stars. The sun comes up with the battery."], ["4", "Kintsugi", "The picture is broken. Gold joins the pieces, one by one."], ["5", "Frozen", "The picture is under ice. It melts from the charging port up, and drops run down."], ["6", "Ink", "Colour falls on empty paper and spreads until the picture is painted."], ["7", "Constellation", "Stars come out and join up, then the colours appear behind them."], ["8", "Memory", "An old photo gets its colours back: red, gold, green, blue, purple."], ["9", "Liquid", "The colours rise like water, with waves and bubbles."], ["10", "Wake up", "Big blocks break into smaller ones until the picture is sharp."], ["11", "Puzzle", "Every percent brings a new piece."], ["12", "Story", "The battery is the place in your video: it starts at 0% and ends at 100%."], ["1", "Fill up", "Grey above the battery level, colour below."]];
+let effect = "2";
+const story = () => effect === "12" && S.src === "clip" && !!S.clip && !S.clip.still;
+const levels = () => isBuilt() ? Array.from({ length: 21 }, (_, i) => i * 5) : [0];
+const FADE = q => Math.max(2, Math.round(q.fps * .6));
+
+const SCENES = {
+	Bloom(c, w, h, t) {
+		const g = c.createLinearGradient(0, 0, 0, h);
+		g.addColorStop(0, "#150422"); g.addColorStop(.55, "#230732"); g.addColorStop(1, "#05030c");
+		c.fillStyle = g; c.fillRect(0, 0, w, h);
+		const X = w / 2, Y = h * .44, r = w * .48;
+		for (let k = 0; k < 14; k++) {
+			const hue = (k * 26 + t * 34) % 360, len = r * (1 + .08 * Math.sin(t * 2.1 + k * 1.3));
+			c.save(); c.translate(X, Y); c.rotate(k / 14 * T + t * .22);
+			const p = c.createLinearGradient(0, 0, len, 0);
+			p.addColorStop(0, `hsla(${hue},95%,62%,.95)`); p.addColorStop(.55, `hsla(${hue + 40},92%,55%,.55)`); p.addColorStop(1, `hsla(${hue + 70},90%,50%,.05)`);
+			c.fillStyle = p; c.beginPath(); c.ellipse(len / 2, 0, len / 2, w * .085, 0, 0, T); c.fill(); c.restore();
+		}
+		const m = c.createRadialGradient(X, Y, 1, X, Y, w * .13);
+		m.addColorStop(0, "#fff8dc"); m.addColorStop(.35, "#ffd166"); m.addColorStop(1, "rgba(255,110,70,0)");
+		c.fillStyle = m; c.beginPath(); c.arc(X, Y, w * .13, 0, T); c.fill();
+	},
+};
+let gallery = null, lastLabel = null;
+function drawSource(c, q, i, pct) {
+	const [kind, id] = S.src.split(":"), t = 9 + i / q.fps;
+	c.setTransform(1, 0, 0, 1, 0, 0);
+	if (kind === "built") { if (gallery) lastLabel = gallery.draw(+id, c, q.w, q.h, t, pct / 100); }
+	else if (kind === "scene") SCENES[id](c, q.w, q.h, t);
+	else if (S.frames && S.frames.length) c.drawImage(S.frames[i % S.frames.length], 0, 0, q.w, q.h);
+	else { c.fillStyle = "#000"; c.fillRect(0, 0, q.w, q.h); }
+}
+const fades = q => story() ? false : S.src === "clip" ? !!S.frames && S.frames.length >= q.loop + FADE(q) : true;
+
+const STYLES = { none: "As it is", pixels: "Pixels", characters: "Characters", matrix: "Green text", mosaic: "Mosaic", lego: "Bricks", dots: "Dots", glitch: "Glitch", crt: "Old TV" };
+const small = canvas(1, 1), sc = ctxOf(small, true);
+function cells(src, q) {
+	const n = Math.round(q.w / (num("cell") * q.w / 600)), m = Math.round(n * q.h / q.w);
+	small.width = n; small.height = m; sc.imageSmoothingQuality = "high"; sc.drawImage(src, 0, 0, n, m);
+	return { n, m, s: q.w / n, u: q.h / m, d: sc.getImageData(0, 0, n, m).data };
+}
+const rgb = (d, p, f = 1) => `rgb(${Math.min(255, d[p] * f) | 0},${Math.min(255, d[p + 1] * f) | 0},${Math.min(255, d[p + 2] * f) | 0})`;
+function applyStyle(c, src, q, i) {
+	const st = S.style, t = i / q.fps;
+	c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingEnabled = true;
+	if (st === "none") { c.drawImage(src, 0, 0); return; }
+	if (st === "glitch") {
+		const g = scratch(q), k = Math.floor(i / 2), dx = q.w * (.008 + .014 * Math.abs(Math.sin(k * 1.7)));
+		c.fillStyle = "#000"; c.fillRect(0, 0, q.w, q.h); c.globalCompositeOperation = "lighter";
+		[["#f00", dx], ["#0f0", 0], ["#00f", -dx]].forEach(([col, x]) => { g.globalCompositeOperation = "source-over"; g.drawImage(src, 0, 0); g.globalCompositeOperation = "multiply"; g.fillStyle = col; g.fillRect(0, 0, q.w, q.h); c.drawImage(g.canvas, x, 0); });
+		c.globalCompositeOperation = "source-over"; g.globalCompositeOperation = "source-over"; g.drawImage(c.canvas, 0, 0);
+		for (let s = 0; s < 3 + rnd(k) * 6; s++) { const y = rnd(k * 9 + s) * q.h, b = q.h * (.006 + rnd(k * 5 + s) * .04); c.drawImage(g.canvas, 0, y, q.w, b, (rnd(k * 3 + s) - .5) * q.w * .22, y, q.w, b); }
+		return;
+	}
+	if (st === "crt") {
+		c.drawImage(src, 0, 0); const p = Math.max(3, Math.round(q.w / 150));
+		c.fillStyle = "rgba(0,0,0,.36)"; for (let y = 0; y < q.h; y += p) c.fillRect(0, y, q.w, Math.max(1, p / 3));
+		const y = (t * .28 % 1.3 - .15) * q.h, b = c.createLinearGradient(0, y - q.h * .1, 0, y + q.h * .1);
+		b.addColorStop(0, "rgba(255,255,255,0)"); b.addColorStop(.5, "rgba(255,255,255,.1)"); b.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = b; c.fillRect(0, y - q.h * .1, q.w, q.h * .2);
+		const v = c.createRadialGradient(q.w / 2, q.h / 2, q.w * .35, q.w / 2, q.h / 2, q.h * .62); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.7)"); c.fillStyle = v; c.fillRect(0, 0, q.w, q.h);
+		return;
+	}
+	const { n, m, s, u, d } = cells(src, q);
+	if (st === "pixels") { c.imageSmoothingEnabled = false; c.drawImage(small, 0, 0, q.w, q.h); return; }
+	c.fillStyle = "#000"; c.fillRect(0, 0, q.w, q.h);
+	const set = $("chars").value; c.textAlign = "center"; c.textBaseline = "middle"; c.font = `700 ${u * 1.12}px "DejaVu Sans Mono",Menlo,Consolas,monospace`;
+	for (let y = 0, p = 0; y < m; y++) for (let x = 0; x < n; x++, p += 4) {
+		const l = (.2126 * d[p] + .7152 * d[p + 1] + .0722 * d[p + 2]) / 255, X = (x + .5) * s, Y = (y + .5) * u;
+		if (l < .012) continue;
+		if (st === "characters" || st === "matrix") {
+			let k = Math.round(l * (set.length - 1)); if (st === "matrix") k += Math.round(1.6 * Math.sin(t * 3.2 + x * .32 + y * .41));
+			c.fillStyle = st === "matrix" ? `rgb(${l * l * 170 | 0},${40 + l * 215 | 0},${60 + l * 90 | 0})` : rgb(d, p, 1.35); c.fillText(set[Math.max(0, Math.min(set.length - 1, k))], X, Y);
+		} else if (st === "dots") { c.fillStyle = rgb(d, p, 1.2); c.beginPath(); c.arc(X, Y, s * .54 * Math.sqrt(l), 0, T); c.fill(); }
+		else if (st === "mosaic") { c.fillStyle = rgb(d, p, .6); c.beginPath(); c.arc(X, Y, s * .47, 0, T); c.fill(); c.fillStyle = rgb(d, p, 1.15); c.beginPath(); c.arc(X - s * .07, Y - s * .07, s * .32, 0, T); c.fill(); }
+		else { c.fillStyle = rgb(d, p, .7); c.fillRect(x * s, y * u, s - .5, u - .5); c.fillStyle = rgb(d, p); c.fillRect(x * s, y * u, s - s * .08, u - u * .1); c.fillStyle = rgb(d, p, .72); c.beginPath(); c.arc(X + s * .03, Y + s * .05, s * .28, 0, T); c.fill(); c.fillStyle = rgb(d, p, 1.25); c.beginPath(); c.arc(X, Y, s * .27, 0, T); c.fill(); }
+	}
+}
+let _scratch; const scratch = q => { if (!_scratch || _scratch.canvas.width !== q.w) _scratch = ctxOf(canvas(q.w, q.h)); return _scratch; };
+
+const raw = ctxOf(canvas(1, 1)), tuned = ctxOf(canvas(1, 1)), styled = ctxOf(canvas(1, 1)), blend = ctxOf(canvas(1, 1), true);
+function size(c, q) { if (c.canvas.width !== q.w || c.canvas.height !== q.h) { c.canvas.width = q.w; c.canvas.height = q.h; } }
+function one(q, i, pct) {
+	[raw, tuned, styled].forEach(c => size(c, q));
+	drawSource(raw, q, i, pct);
+	tuned.filter = `brightness(${num("bright")}%) contrast(${num("contrast")}%) saturate(${num("sat")}%)`;
+	tuned.drawImage(raw.canvas, 0, 0); tuned.filter = "none";
+	applyStyle(styled, tuned.canvas, q, i);
+	return styled.canvas;
+}
+function picture(q, i, pct) {
+	size(blend, q); blend.globalAlpha = 1;
+	const f = FADE(q);
+	if (i < f && fades(q)) { blend.drawImage(one(q, q.loop + i, pct), 0, 0); blend.globalAlpha = (i + 1) / (f + 1); }
+	blend.drawImage(one(q, i, pct), 0, 0); blend.globalAlpha = 1;
+	return blend.getImageData(0, 0, q.w, q.h).data;
+}
+
+const PIXEL = { 0: [7, 5, 5, 5, 7], 1: [2, 6, 2, 2, 7], 2: [7, 1, 7, 4, 7], 3: [7, 1, 3, 1, 7], 4: [5, 5, 7, 1, 1], 5: [7, 4, 7, 1, 7], 6: [7, 4, 7, 5, 7], 7: [7, 1, 2, 2, 2], 8: [7, 5, 7, 5, 7], 9: [7, 5, 7, 1, 7], "%": [5, 1, 2, 4, 5] };
+const FONTS = [["Condensed", '700 100px "Barlow Condensed","Arial Narrow","Liberation Sans Narrow","Roboto Condensed",sans-serif'], ["Bold", "800 100px system-ui,sans-serif"], ["Thin", '200 100px "Segoe UI",Inter,Roboto,"Noto Sans",system-ui,sans-serif'], ["Serif", "700 100px Georgia,\"DejaVu Serif\",serif"], ["Typewriter", '700 100px "DejaVu Sans Mono",Menlo,Consolas,monospace'], ["Handwriting", "700 100px cursive"], ["Pixels", "pixel"], ["A font on this computer", "own"]];
+$("font").innerHTML = FONTS.map(([n], i) => `<option value="${i}">${n}</option>`).join("");
+let glyphs = [];
+function makeGlyphs() {
+	const tall = num("nsize"), f = $("font").value === "file" ? '100px "maker-font"' : FONTS[$("font").value][1];
+	if (f === "pixel") {
+		const z = Math.max(1, Math.round(tall / 5));
+		glyphs = [..."0123456789%"].map(ch => { const w = z * 4, h = z * 5, data = new Uint8Array(w * h); PIXEL[ch].forEach((r, j) => { for (let b = 0; b < 3; b++) if (r & (4 >> b)) for (let y = 0; y < z; y++) data.fill(255, (j * z + y) * w + b * z, (j * z + y) * w + b * z + z); }); return { w, h, data }; });
+	} else {
+		const own = `700 100px "${$("own").value.replace(/["\\]/g, "")}",sans-serif`, c = ctxOf(canvas(8, 8), true), font = f === "own" ? own : f;
+		c.font = font; const all = c.measureText("0123456789%"), k = tall / (all.actualBoundingBoxAscent + all.actualBoundingBoxDescent), F = font.replace("100px", 100 * k + "px");
+		c.font = F; const a = c.measureText("0123456789%").actualBoundingBoxAscent;
+		glyphs = [..."0123456789%"].map(ch => {
+			c.font = F; const m = c.measureText(ch), l = Math.max(0, m.actualBoundingBoxLeft), w = Math.min(1024, Math.max(1, Math.ceil(Math.max(m.width, m.actualBoundingBoxRight) + l))), h = tall + 2;
+			c.canvas.width = w; c.canvas.height = h; c.font = F; c.fillStyle = "#fff"; c.fillText(ch, l, a + 1);
+			const d = c.getImageData(0, 0, w, h).data, data = new Uint8Array(w * h); for (let i = 0; i < data.length; i++) data[i] = d[i * 4 + 3];
+			return { w, h, data };
+		});
+	}
+	glyphs.forEach(g => { g.cv = canvas(g.w, g.h); const c = ctxOf(g.cv), im = c.createImageData(g.w, g.h), v = parseInt($("ncol").value.slice(1), 16); for (let i = 0; i < g.data.length; i++) { im.data[i * 4] = v >> 16; im.data[i * 4 + 1] = v >> 8 & 255; im.data[i * 4 + 2] = v & 255; im.data[i * 4 + 3] = g.data[i]; } c.putImageData(im, 0, 0); });
+}
+function placeAt(label) { return S.place || (isBuilt() && label ? { x: label.x * 2, y: label.y * 2, left: label.left } : { x: 600, y: 1580, left: false }); }
+let shown = null;
+function drawNumber(pct) {
+	const c = $("num").getContext("2d"), list = [...String(pct)].map(d => glyphs[+d]); if ($("percent").checked) list.push(glyphs[10]);
+	const at = shown = placeAt(lastLabel), total = list.reduce((s, g) => s + g.w, 0); let x = at.x - (at.left ? 0 : total / 2 | 0);
+	c.clearRect(0, 0, 600, 960); c.shadowColor = chosen && +effect ? "rgba(0,0,0,.75)" : "transparent"; c.shadowBlur = 5; for (const g of list) { c.drawImage(g.cv, x / 2, (at.y - (g.h >> 1)) / 2, g.w / 2, g.h / 2); x += g.w; }
+}
+function adoptLabel() {
+	S.place = null; const q = Q(); size(raw, q); drawSource(raw, q, 0, 50); if (!isBuilt() || !lastLabel) return;
+	raw.fillStyle = "#000"; raw.fillStyle = lastLabel.col; $("ncol").value = raw.fillStyle; $("percent").checked = lastLabel.pct;
+	$("font").value = lastLabel.pix ? 6 : 0; $("nsize").value = lastLabel.pix ? 200 : lastLabel.size * 1.42;
+}
+
+let frameNo = 0, lastTime = 0, map = null, busy = false, shownW = 0;
+function preview(now) {
+	requestAnimationFrame(preview);
+	const q = Q(); if (busy || now - lastTime < 1000 / Math.max(+effect ? 20 : 1, q.fps) - 2) return;
+	const tick = Math.floor(now * q.fps / 1000) !== Math.floor(lastTime * q.fps / 1000);
+	lastTime = now; if (tick) frameNo = (frameNo + 1) % q.loop;
+	if (playing) { level = Math.min(1, (now - playing) / 14000); $("pct").value = Math.round(level * 100); $("pctV").textContent = num("pct") + "%"; if (now - playing > 17500) $("play").onclick(); }
+	if (story() && wasm) frameNo = wasm.fx_story(level, now / 1000, q.loop);
+	const pct = num("pct"), step = levels().filter(p => p <= pct).pop(), d = picture(q, frameNo, step), pic = $("pic"), c = pic.getContext("2d");
+	const im = new ImageData(q.w, q.h);
+	if (map && shownW === q.w) { const a = chosen = map(d, !frameNo || story()); for (let i = 0, p = 0; i < a.length; i++, p += 4) { const k = S.pal[a[i]]; im.data[p] = k[0]; im.data[p + 1] = k[1]; im.data[p + 2] = k[2]; im.data[p + 3] = 255; } }
+	else im.data.set(d);
+	if (!fxPicture(q, now, c)) { if (pic.width !== q.w) { pic.width = q.w; pic.height = q.h; } c.putImageData(im, 0, 0); }
+	drawNumber(pct);
+}
+
+let wasm = null, fxKey = "", fxMem = 0, finger = null, level = 0, playing = 0, chosen = null;
+WebAssembly.instantiateStreaming(fetch("fx.wasm")).then(m => wasm = m.instance.exports, () => tell("The effects did not load. Is fx.wasm beside index.html?", 1));
+function fxPicture(q, now, c) {
+	if (!wasm || !chosen || chosen.length !== q.w * q.h || !(+effect || $("breathe").checked || $("touch").checked)) return false;
+	const opts = $("breathe").checked | $("touch").checked << 1, key = [q.w, q.h, effect, opts, S.src, S.clip && S.clip.id, S.pal && S.pal[7]].join();
+	const fresh = key !== fxKey; if (fresh) fxMem = wasm.web_start(q.w, q.h);
+	new Uint32Array(wasm.memory.buffer, fxMem, 256).set(S.pal.map(p => p[0] << 16 | p[1] << 8 | p[2]));
+	new Uint8Array(wasm.memory.buffer, fxMem + 1024, q.w * q.h).set(chosen);
+	if (fresh) { wasm.web_init(fxMem, q.w, q.h, +effect, opts); fxKey = key; }
+	const want = playing ? level : num("pct") / 100; level = playing ? level : Math.abs(want - level) < .003 ? want : level + (want - level) * .3;
+	const out = wasm.web_draw(fxMem, level, now / 1000, .6, finger ? 1 : 0, finger ? finger.x : .5, finger ? finger.y : .5), k = wasm.web_scale(), W = q.w * k, H = q.h * k, pic = $("pic");
+	if (pic.width !== W || pic.height !== H) { pic.width = W; pic.height = H; }
+	c.putImageData(new ImageData(new Uint8ClampedArray(wasm.memory.buffer, out, W * H * 4), W, H), 0, 0); return true;
+}
+$("play").onclick = () => { playing = playing ? 0 : performance.now(); $("play").textContent = playing ? "Stop" : "Play a whole charge"; };
+
+function samplePalette(q) {
+	const list = [], lv = levels(), pick = lv.length > 1 ? lv : [0, 0, 0, 0, 0, 0, 0, 0];
+	pick.forEach((p, k) => { const d = picture(q, Math.floor(k * q.loop / pick.length), p), step = Math.max(1, Math.round(q.w * q.h / 60000)), out = new Uint8Array(Math.floor(d.length / 4 / step) * 4); for (let i = 0, o = 0; o < out.length; i += 4 * step, o += 4) { out[o] = d[i]; out[o + 1] = d[i + 1]; out[o + 2] = d[i + 2]; } list.push(out); });
+	return Anim.makePalette(list, q.colours);
+}
+function estimate(q, pal) {
+	const lv = levels(), many = lv.length > 1, probe = many ? [[10, .2], [50, .5], [90, .8]] : [[0, .1], [0, .45], [0, .8]], skip = many ? 2 : 7;
+	let whole = 0, change = 0, n = 0;
+	for (const [p, at] of probe) {
+		const enc = Anim.encoder(pal, q.w, q.hold, q.dither), from = Math.floor(q.loop * at);
+		whole += enc(picture(q, from, p), true).length;
+		for (let i = 1; i < q.loop && i <= skip + 2; i++) { const b = enc(picture(q, (from + i) % q.loop, p), false).length; if (i > skip || q.loop <= skip) { change += b; n++; } }
+	}
+	return (whole / probe.length + (n ? change / n : 0) * (q.loop - 1)) * lv.length + glyphs.reduce((s, g) => s + g.data.length, 1200);
+}
+const MB = b => (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " MB";
+let timer; const later = () => { clearTimeout(timer); if (!$("size").textContent) $("size").textContent = "…"; timer = setTimeout(refresh, 350); };
+function refresh() {
+	if (busy) return; const q = Q(); S.pal = samplePalette(q); map = Anim.mapper(S.pal, q.w, q.hold, q.dither); shownW = q.w; frameNo = q.loop - 1;
+	const b = estimate(q, S.pal); $("size").textContent = "about " + MB(b); return b;
+}
+
+const api = async (url, opt = {}) => { const r = await fetch(url, { ...opt, headers: { "X-Maker": "1" } }); if (!r.ok) { const e = await r.json().catch(() => ({})); throw Object.assign(Error(e.error || "The maker did not answer. Is maker.py still running?"), { code: r.status }); } return r; };
+const tell = (s, bad) => { $("msg").textContent = s; $("msg").classList.toggle("bad", !!bad); };
+let loading = 0;
+async function loadFrames() {
+	if (S.src !== "clip" || !S.clip) return;
+	const me = ++loading, q = Q(), size = q.w * q.h * 4, n = Math.min(q.loop + FADE(q), 700, Math.floor(6e8 / size));
+	const rate = story() ? Math.max(.01, Math.min(60, q.loop / Math.max(.2, S.clip.length - num("start")))) : q.fps;
+	const r = await api(`/frames?w=${q.w}&h=${q.h}&n=${n}&fps=${rate}&start=${num("start")}&x=${num("side")}&fit=${$("whole").checked ? "whole" : "fill"}`);
+	const list = [], rd = r.body.getReader(); let buf = new Uint8Array(size), at = 0;
+	for (;;) {
+		const { done, value } = await rd.read(); if (done) break;
+		if (me !== loading) { rd.cancel(); return; }
+		for (let i = 0; i < value.length;) { const k = Math.min(size - at, value.length - i); buf.set(value.subarray(i, i + k), at); at += k; i += k; if (at === size) { const c = canvas(q.w, q.h); ctxOf(c).putImageData(new ImageData(new Uint8ClampedArray(buf.buffer), q.w, q.h), 0, 0); list.push(c); buf = new Uint8Array(size); at = 0; } }
+	}
+	if (me !== loading) return;
+	if (!list.length) throw Error("No pictures after this point. Move the start to the left.");
+	S.frames = list; later();
+}
+let reload; const loadLater = () => { clearTimeout(reload); reload = setTimeout(() => loadFrames().catch(e => tell(e.message, 1)), 250); };
+async function openFile(f) {
+	if (!f) return; tell("Opening " + f.name);
+	try {
+		S.clip = await (await api("/clip", { method: "POST", body: f })).json(); S.clip.id = Date.now();
+		S.frames = null; S.src = "clip"; S.place = null; $("clipBox").hidden = false; $("start").value = 0; $("start").max = Math.max(0, S.clip.length - .5).toFixed(1); $("start").disabled = S.clip.still;
+		$("secs").value = S.clip.still ? 1 : Math.min(4, S.clip.length); if (S.clip.still && S.style === "none") $("fps").value = 5; else if (num("fps") < 10) $("fps").value = 12;
+		$("name").value = f.name.replace(/\.[^.]*$/, "").replace(/[^\x20-\x7e]/g, "").slice(0, 23) || "My theme";
+		$("clipInfo").textContent = `${S.clip.w} × ${S.clip.h}` + (S.clip.still ? "" : `, ${S.clip.length.toFixed(1)} seconds`) + ". Or start from one of these:";
+		sync(); await loadFrames(); tell("");
+	} catch (e) { tell(e.message, 1); }
+}
+$("file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };
+addEventListener("dragover", e => { e.preventDefault(); $("tablet").classList.add("drop"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) $("tablet").classList.remove("drop"); });
+addEventListener("drop", e => { e.preventDefault(); $("tablet").classList.remove("drop"); openFile(e.dataTransfer.files[0]); });
+
+let result = null, stop = false;
+const fileName = () => ($("name").value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "my-theme").slice(0, 40) + ".anim";
+async function make() {
+	const q = Q(), lv = levels(), total = lv.length * q.loop, blobs = Array(total), n = Math.min(lv.length, 6, Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
+	busy = true; stop = false; result = null; $("after").hidden = true; $("make").disabled = true; $("stop").hidden = $("bar").hidden = false; tell("");
+	const t0 = performance.now(), stages = [], pool = []; let done = 0, open = 0, wake = null, fail = null;
+	try {
+		makeGlyphs(); const pal = samplePalette(q);
+		for (let i = 0; i < n; i++) { const w = new Worker("worker.js"); w.postMessage({ setup: { pal, w: q.w, hold: q.hold, dither: q.dither } }); w.onmessage = e => { blobs[e.data.id] = e.data.blob; done++; open--; wake && wake(); }; w.onerror = e => { fail = e.message || "worker failed"; wake && wake(); }; pool.push(w); }
+		const wait = () => new Promise(r => wake = r);
+		for (let g = 0; g < lv.length; g += n) for (let i = 0; i < q.loop; i++) for (let k = g; k < Math.min(g + n, lv.length); k++) {
+			while (open >= n * 2 && !fail) await wait();
+			if (fail) throw Error(fail); if (stop) throw Error("Stopped");
+			const d = picture(q, i, lv[k]); if (!i) stages[k] = { pct: lv[k], ...placeAt(lastLabel) };
+			open++; pool[k - g].postMessage({ rgba: d.buffer, first: !i, id: k * q.loop + i }, [d.buffer]);
+			if (!(done % 4)) { $("bar").value = done / total; await new Promise(r => setTimeout(r)); }
+		}
+		while (done < total) { if (fail) throw Error(fail); await wait(); }
+		result = Anim.pack({ name: $("name").value.replace(/[^\x20-\x7e]/g, "") || "My theme", w: q.w, h: q.h, fps: q.fps, loop: q.loop, stages, blobs, pal, glyphs, color: parseInt($("ncol").value.slice(1), 16), left: stages[0].left, effect: +effect === 12 && !story() ? 0 : +effect, breathe: $("breathe").checked, touch: $("touch").checked, speed: $("speed").checked, percent: $("percent").checked });
+		$("after").hidden = false; $("size").textContent = MB(result.length); tell(`${fileName()} is ready: ${MB(result.length)}, made in ${((performance.now() - t0) / 1000).toFixed(1)} seconds.`);
+	} catch (e) { tell(e.message, 1); }
+	pool.forEach(w => w.terminate()); busy = false; $("make").disabled = false; $("stop").hidden = $("bar").hidden = true;
+}
+$("make").onclick = make; $("stop").onclick = () => stop = true;
+$("down").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([result])); a.download = fileName(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+async function keep() {
+	const url = "/themes/" + fileName();
+	try { await api(url, { method: "POST", body: result }); }
+	catch (e) { if (e.code !== 409) throw e; if (!confirm(fileName() + " is already in the themes folder. Replace it?")) return false; await api(url + "?replace=1", { method: "POST", body: result }); }
+	return true;
+}
+$("keep").onclick = async () => { try { if (await keep()) tell("Saved to animation-maker/themes/" + fileName()); } catch (e) { tell(e.message, 1); } };
+$("send").onclick = async () => { try { if (!await keep()) return; tell("Sending. On the tablet: Charging look, then Add from PC, and connect the USB cable."); const r = await api("/send/" + fileName(), { method: "POST" }); tell((await r.json()).chosen ? "Sent. The tablet uses it from now on." : "Sent. Choose it in the boot menu, under Charging look."); } catch (e) { tell(e.message, 1); } };
+
+const PRESETS = { Small: [1, 10, 6, 18], Balanced: [2, 12, 7, 12], Sharp: [3, 15, 8, 8], Best: [4, 24, 8, 4] };
+function preset(p) { ["wsel", "fps", "cols", "hold"].forEach((k, i) => $(k).value = p[i]); $("dither").checked = p === PRESETS.Best; }
+$("fit").onclick = async () => {
+	const want = Math.max(1, num("max")) * 1e6; $("fit").disabled = true;
+	const steps = [["hold", 14, 1], ["fps", 15], ["dither"], ["hold", 20, 1], ["wsel", 3], ["cols", 7], ["fps", 12], ["wsel", 2], ["hold", 28, 1], ["cols", 6], ["fps", 10], ["wsel", 1], ["secs", 3], ["hold", 38, 1], ["cols", 5], ["fps", 8], ["secs", 2], ["wsel", 0], ["cols", 4]];
+	let b = refresh();
+	for (const [id, v, up] of steps) {
+		if (b <= want * .82) break;
+		if (id === "dither") { if (!$(id).checked) continue; $(id).checked = false; } else { if (up ? num(id) >= v : num(id) <= v) continue; $(id).value = v; }
+		sync(true); if (S.src === "clip" && id !== "hold" && id !== "cols" && id !== "dither") await loadFrames(); clearTimeout(timer); b = refresh(); await new Promise(r => setTimeout(r));
+	}
+	tell(b <= want ? "" : `This is as small as it gets: about ${MB(b)}. A shorter or calmer clip helps.`, b > want); $("fit").disabled = false;
+};
+
+const group = (box, list, now, set) => { $(box).innerHTML = ""; for (const [k, n] of list) { const b = document.createElement("button"); b.type = "button"; b.textContent = n; b.dataset.k = k; b.onclick = () => { set(k); sync(); later(); }; $(box).append(b); } $(box).now = now; };
+function sync(quiet) {
+	for (const id of ["sources", "styles", "effects"]) for (const b of $(id).children) b.setAttribute("aria-pressed", b.dataset.k === $(id).now());
+	const q = Q(); $("pctV").textContent = num("pct") + "%"; $("startV").textContent = num("start").toFixed(1) + " s"; $("cellV").textContent = num("cell") * 2 + " px"; for (const k of ["bright", "contrast", "sat"]) $(k + "V").textContent = num(k) + "%";
+	$("nsizeV").textContent = num("nsize") + " px"; $("wselV").textContent = q.w + " px"; $("fpsV").textContent = q.fps; $("secsV").textContent = num("secs") + " s"; $("colsV").textContent = q.colours; $("holdV").textContent = q.hold || "off";
+	for (const b of $("presets").children) { const p = PRESETS[b.dataset.k]; b.setAttribute("aria-pressed", ["wsel", "fps", "cols", "hold"].every((k, i) => num(k) === p[i])); }
+	$("clipBox").hidden = S.src !== "clip"; { const e = EFFECTS.find(e => e[0] === effect); $("fxInfo").textContent = e[2] + (effect === "12" && !story() ? " Open a video for this one." : ""); } $("cellBox").hidden = ["none", "glitch", "crt"].includes(S.style); $("setBox").hidden = !["characters", "matrix"].includes(S.style); $("ownBox").hidden = FONTS[$("font").value]?.[1] !== "own";
+	makeGlyphs(); if (!quiet && result) { $("after").hidden = true; result = null; }
+}
+group("styles", Object.entries(STYLES), () => S.style, k => S.style = k);
+group("effects", EFFECTS, () => effect, k => { const was = story(); effect = k; if (was !== story()) loadLater(); });
+group("presets", Object.keys(PRESETS).map(k => [k, k]), () => "", k => { preset(PRESETS[k]); loadLater(); });
+document.querySelectorAll("main input:not([type=file]),main select").forEach(el => el.addEventListener("input", () => {
+	if (el.id === "max") return; sync(["pct", "name"].includes(el.id)); if (["pct", "name"].includes(el.id)) return;
+	if (S.src === "clip" && ["start", "side", "whole", "wsel", "fps", "secs"].includes(el.id)) loadLater(); else later();
+}));
+$("fontFile").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const face = await new FontFace("maker-font", await f.arrayBuffer()).load(); document.fonts.add(face); let o = $("font").querySelector("[value=file]"); if (!o) { o = new Option("", "file"); $("font").append(o); } o.textContent = f.name; $("font").value = "file"; sync(); tell(""); } catch { tell(f.name + " is not a font this browser can read", 1); } };
+let drag = null; const tab = $("tablet");
+const over = e => { const r = $("num").getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+tab.onpointerdown = e => { const p = over(e), tall = num("nsize") / 1920; tab.setPointerCapture(e.pointerId); if ($("touch").checked && (Math.abs(p.y - shown.y / 1920) > tall * .7 || Math.abs(p.x - shown.x / 1200) > .45)) { finger = p; return; } drag = { x: e.clientX, y: e.clientY, at: { ...shown } }; };
+tab.onpointermove = e => { if (finger) finger = over(e); if (!drag) return; const k = 1200 / $("num").clientWidth; let x = drag.at.x + (e.clientX - drag.x) * k; if (!drag.at.left && Math.abs(x - 600) < 24) x = 600; S.place = { left: drag.at.left, x: Math.round(Math.max(0, Math.min(1200, x))), y: Math.round(Math.max(40, Math.min(1880, drag.at.y + (e.clientY - drag.y) * k))) }; if (result) sync(); };
+tab.onpointerup = tab.onpointercancel = () => drag = finger = null;
+
+function begin() {
+	gallery = $("gallery").contentWindow.CH || null;
+	const list = (gallery ? gallery.names.map((n, i) => ["built:" + i, n]) : []).concat(Object.keys(SCENES).map(n => ["scene:" + n, n]), []);
+	if (!gallery) S.src = "scene:Bloom";
+	group("sources", list, () => S.src, k => { S.src = k; loading++; $("name").value = "My " + k.split(":")[1].replace(/^\d+$/, i => gallery.names[i]); adoptLabel(); });
+	preset(PRESETS.Balanced); adoptLabel(); sync(); later(); requestAnimationFrame(preview); window.READY = true;
+}
+if ($("gallery").contentDocument?.readyState === "complete" && $("gallery").contentWindow.CH) begin(); else $("gallery").onload = begin;
+</script></body></html>

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0
+config T585_MODEM
+	tristate "Modem of the Galaxy Tab A 10.1 LTE (SM-T585)"
+	depends on ARM64 && WWAN && NET
+	select CRC32
+	select FW_LOADER
+	help
+	  Starts the modem in the Exynos7870 and offers mobile data as a
+	  standard WWAN device. The modem's own messages are translated to
+	  MBIM by the program modemd. Say M, it is loaded by that program.

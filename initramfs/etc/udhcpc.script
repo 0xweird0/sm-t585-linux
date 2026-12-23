@@ -1,0 +1,12 @@
+#!/bin/sh
+case "$1" in
+	deconfig)
+		ifconfig "$interface" 0.0.0.0
+		;;
+	bound|renew)
+		ifconfig "$interface" "$ip" netmask "$subnet" broadcast "$broadcast" up
+		[ -n "$router" ] && route add default gw "$router" dev "$interface"
+		[ -n "$dns" ] && printf 'nameserver %s\n' "$dns" > /etc/resolv.conf
+		;;
+esac
+exit 0

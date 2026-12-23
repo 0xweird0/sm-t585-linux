@@ -1,0 +1,16 @@
+PS1='rescue:\w# '
+alias ll='ls -l'
+alias reboot='sync; busybox reboot -f'
+alias poweroff='sync; busybox poweroff -f'
+alias recovery='sync; busybox reboot -f recovery'
+if [ -s /tmp/autorun ]; then
+	RUN=$(cat /tmp/autorun)
+	rm -f /tmp/autorun
+	sh "$RUN"
+fi
+echo "Rescue shell. You are root: be careful."
+echo "Linux files: /mnt/data/linux   Logs: /cache"
+echo "Settings: nano /mnt/data/linux/bootmenu.conf (Wi-Fi: wifiname= password=)"
+echo "Something wrong? Type: diagnose"
+echo "Commands: ls cd cat nano cp mount dmesg ifconfig reboot recovery"
+echo "Volume keys or a finger on the text scroll. In nano: Ctrl o saves, Ctrl x closes."

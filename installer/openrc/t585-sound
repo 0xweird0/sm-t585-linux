@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+u=$(id -u)
+for p in pipewire-pulse wireplumber pipewire; do pkill -u "$u" -x "$p"; done
+sleep 1
+pipewire &
+n=0
+while [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ $n -lt 50 ]; do
+	sleep .1
+	n=$((n + 1))
+done
+wireplumber &
+pipewire-pulse &
+wait
