@@ -104,8 +104,12 @@ static const struct drm_ioctl_desc exynos_ioctls[] = {
 DEFINE_DRM_GEM_FOPS(exynos_drm_driver_fops);
 
 static const struct drm_driver exynos_drm_driver = {
+	/*
+	 * No render node: Mesa would import every window buffer through it and
+	 * free them with DESTROY_DUMB, which is not allowed on a render node.
+	 */
 	.driver_features	= DRIVER_MODESET | DRIVER_GEM
-				  | DRIVER_ATOMIC | DRIVER_RENDER,
+				  | DRIVER_ATOMIC,
 	.open			= exynos_drm_open,
 	.postclose		= exynos_drm_postclose,
 	.dumb_create		= exynos_drm_gem_dumb_create,

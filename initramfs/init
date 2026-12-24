@@ -168,6 +168,22 @@ insmod "/lib/modules/$KVER/kernel/stmfts.ko" 2>/dev/null || true
 insmod "/lib/modules/$KVER/kernel/extcon-sm5502.ko" 2>/dev/null
 insmod "/lib/modules/$KVER/kernel/sm5703-charger.ko" 2>/dev/null
 
+spread_irqs() {
+	c=1
+	while read -r n line; do
+		case "$line" in
+		*dw-mci) t=$c; c=$((c + 1)) ;;
+		*13840000.i2c) t=4 ;;
+		*panfrost-job) t=5 ;;
+		*drm_decon) t=6 ;;
+		*) continue ;;
+		esac
+		echo "$t" > "/proc/irq/${n%:}/smp_affinity_list" 2>/dev/null
+	done < /proc/interrupts
+	boot_stamp "interrupts spread over the cores"
+}
+spread_irqs
+
 usb_gadget() {
 	mount -t configfs configfs /sys/kernel/config 2>/dev/null
 	G=/sys/kernel/config/usb_gadget/tablet

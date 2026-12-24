@@ -65,6 +65,8 @@
 #define STMFTS_EVENT_SIZE	8
 #define STMFTS_STACK_DEPTH	32
 #define STMFTS_DATA_MAX_SIZE	(STMFTS_EVENT_SIZE * STMFTS_STACK_DEPTH)
+/* Events per read. Two fingers and the empty event that ends the list. */
+#define STMFTS_READ_EVENTS	3
 #define STMFTS_MAX_FINGERS	10
 #define STMFTS_DEV_NAME		"stmfts"
 
@@ -143,7 +145,7 @@ static enum led_brightness stmfts_brightness_get(struct led_classdev *led_cdev)
  * We can't simply use i2c_smbus_read_i2c_block_data because we
  * need to read 256 bytes, which exceeds the 255-byte SMBus block limit.
  */
-static int stmfts_read_events(struct stmfts_data *sdata)
+static int stmfts_read_events(struct stmfts_data *sdata, int count)
 {
 	u8 cmd = STMFTS_READ_ALL_EVENT;
 	struct i2c_msg msgs[2] = {
@@ -155,7 +157,7 @@ static int stmfts_read_events(struct stmfts_data *sdata)
 		{
 			.addr	= sdata->client->addr,
 			.flags	= I2C_M_RD,
-			.len	= STMFTS_DATA_MAX_SIZE,
+			.len	= count * STMFTS_EVENT_SIZE,
 			.buf	= sdata->data,
 		},
 	};
@@ -228,11 +230,12 @@ static void stmfts_report_key_event(struct stmfts_data *sdata, const u8 event[])
 	input_sync(sdata->input);
 }
 
-static void stmfts_parse_events(struct stmfts_data *sdata)
+/* Returns false when the controller has no more events. */
+static bool stmfts_parse_events(struct stmfts_data *sdata, int count)
 {
 	int i;
 
-	for (i = 0; i < STMFTS_STACK_DEPTH; i++) {
+	for (i = 0; i < count; i++) {
 		u8 *event = &sdata->data[i * STMFTS_EVENT_SIZE];
 
 		switch (event[0]) {
@@ -247,7 +250,7 @@ static void stmfts_parse_events(struct stmfts_data *sdata)
 			continue;
 
 		case STMFTS_EV_NO_EVENT:
-			return;
+			return false;
 		}
 
 		switch (event[0] & STMFTS_MASK_EVENT_ID) {
@@ -285,21 +288,34 @@ static void stmfts_parse_events(struct stmfts_data *sdata)
 					    "unknown event %#02x\n", event[0]);
 		}
 	}
+
+	return true;
 }
 
 static irqreturn_t stmfts_irq_handler(int irq, void *dev)
 {
 	struct stmfts_data *sdata = dev;
-	int err;
+	int left, count, err;
 
 	guard(mutex)(&sdata->mutex);
 
-	err = stmfts_read_events(sdata);
-	if (unlikely(err))
-		dev_err_ratelimited(&sdata->client->dev,
-				    "failed to read events: %d\n", err);
-	else
-		stmfts_parse_events(sdata);
+	/*
+	 * The I2C controller raises an interrupt for every byte. Read only a
+	 * few events, and go on only if there may be more.
+	 */
+	for (left = STMFTS_STACK_DEPTH; left > 0; left -= count) {
+		count = min(left, STMFTS_READ_EVENTS);
+
+		err = stmfts_read_events(sdata, count);
+		if (unlikely(err)) {
+			dev_err_ratelimited(&sdata->client->dev,
+					    "failed to read events: %d\n", err);
+			break;
+		}
+
+		if (!stmfts_parse_events(sdata, count))
+			break;
+	}
 
 	return IRQ_HANDLED;
 }
