@@ -22,7 +22,8 @@ chosen by hand.
 **Mobile data** (`modem/`): `sudo ./install.sh`. More in [docs/MODEM.md](../docs/MODEM.md).
 
 **Camera** (`camera/`): `sudo ./install.sh USER`. Tells apps which camera is front and
-rear, and makes recording lighter.
+rear, makes recording lighter, and gives PipeWire more picture buffers so that videos do
+not stutter. `scripts/build-camera-plugin.sh` builds that part of PipeWire.
 
 **Settings** (`debian/`): Bluetooth, the USB network, and the home button.
 

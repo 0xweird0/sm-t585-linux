@@ -67,6 +67,8 @@ sw 'CH4 Mixer En' on
 
 raw 'DOUT Mux1' 1
 raw 'IN3 Boost Volume' 45
+# +15 dB: speech was almost silent. The next 'Boost Gain' step distorts
+raw 'STO1 ADC Capture Volume' 87
 raw 'RECMIX1L BST3 Switch' on
 raw 'RECMIX1R BST3 Switch' on
 raw 'Stereo1 ADC1 Source' ADC

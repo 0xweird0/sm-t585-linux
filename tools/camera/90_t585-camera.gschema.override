@@ -1,0 +1,5 @@
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+# GNOME's camera app records with the video chip
+[org.gnome.Snapshot]
+enable-hardware-encoding=true

@@ -527,8 +527,14 @@ static void s5p_mfc_dec_calc_dpb_size_v6(struct s5p_mfc_ctx *ctx)
 		ctx->chroma_size_1 += S5P_FIMV_D_ALIGN_PLANE_SIZE_V8;
 	}
 
+	/*
+	 * Programs work out the size of a buffer from stride and height. Rows
+	 * that only the chip needs have to be part of the height, or GStreamer
+	 * finds buffers of a wrong size and hangs when it seeks.
+	 */
 	ctx->contig_height = ctx->buf_height;
-	if (ctx->dst_contig) {
+	if (ctx->dst_fmt->fourcc == V4L2_PIX_FMT_NV12M ||
+	    ctx->dst_fmt->fourcc == V4L2_PIX_FMT_NV21M) {
 		unsigned int rows = max_t(unsigned int,
 					 DIV_ROUND_UP(ctx->luma_size, ctx->stride[0]),
 					DIV_ROUND_UP(2 * ctx->chroma_size,
@@ -536,6 +542,10 @@ static void s5p_mfc_dec_calc_dpb_size_v6(struct s5p_mfc_ctx *ctx)
 
 		ctx->contig_height = ALIGN(max_t(unsigned int, rows,
 						 ctx->buf_height), 16);
+		if (!ctx->dst_contig) {
+			ctx->luma_size = ctx->stride[0] * ctx->contig_height;
+			ctx->chroma_size = ctx->luma_size / 2;
+		}
 	}
 
 	if (ctx->codec_mode == S5P_MFC_CODEC_H264_DEC ||
@@ -748,6 +758,14 @@ static int s5p_mfc_set_enc_stream_buffer_v6(struct s5p_mfc_ctx *ctx,
 {
 	struct s5p_mfc_dev *dev = ctx->dev;
 	const struct s5p_mfc_regs *mfc_regs = dev->mfc_regs;
+
+	/*
+	 * The v10 firmware of Exynos 7870 only stops at the end of the buffer
+	 * when the size is a multiple of 512. Otherwise it writes on through
+	 * the memory behind it.
+	 */
+	if (dev->variant->v10x_quirks)
+		size = ALIGN_DOWN(size, 512);
 
 	writel(addr, mfc_regs->e_stream_buffer_addr); /* 16B align */
 	writel(size, mfc_regs->e_stream_buffer_size);
@@ -1114,6 +1132,14 @@ static int s5p_mfc_set_enc_params_h264(struct s5p_mfc_ctx *ctx)
 		}
 	}
 
+	/* Programs often leave the lowest level, too low for the picture size */
+	if (dev->variant->v10x_quirks) {
+		int mbs = MB_WIDTH(ctx->img_width) * MB_HEIGHT(ctx->img_height);
+		int least = mbs > 8192 ? 50 : mbs > 3600 ? 40 : mbs > 1620 ? 31 : 30;
+
+		p_h264->level = max_t(int, p_h264->level, least);
+	}
+
 	/* profile & level */
 	reg = 0;
 	/** level */
@@ -1141,6 +1167,8 @@ static int s5p_mfc_set_enc_params_h264(struct s5p_mfc_ctx *ctx)
 	/** min QP */
 	reg |= p_h264->rc_min_qp & 0x3F;
 	writel(reg, mfc_regs->e_rc_qp_bound);
+	if (dev->variant->v10x_quirks)
+		writel(reg | reg << 16, mfc_regs->e_rc_qp_bound_pb);
 
 	/* other QPs */
 	writel(0x0, mfc_regs->e_fixed_picture_qp);
@@ -1758,9 +1786,14 @@ static int s5p_mfc_set_enc_params_hevc(struct s5p_mfc_ctx *ctx)
 	if (p->rc_frame) {
 		reg = 0;
 		reg &= ~(0xFFFF << 16);
-		reg |= ((p_hevc->rc_framerate) << 16);
 		reg &= ~(0xFFFF);
-		reg |= FRAME_DELTA_DEFAULT;
+		if (p->rc_framerate_num && p->rc_framerate_denom) {
+			reg |= (p->rc_framerate_num & 0xFFFF) << 16;
+			reg |= p->rc_framerate_denom & 0xFFFF;
+		} else {
+			reg |= p_hevc->rc_framerate << 16;
+			reg |= FRAME_DELTA_DEFAULT;
+		}
 		writel(reg, mfc_regs->e_rc_frame_rate);
 	}
 
@@ -1773,6 +1806,8 @@ static int s5p_mfc_set_enc_params_hevc(struct s5p_mfc_ctx *ctx)
 	reg &= ~(0xFF);
 	reg |= p_hevc->rc_min_qp;
 	writel(reg, mfc_regs->e_rc_qp_bound);
+	if (dev->variant->v10x_quirks)
+		writel(reg | reg << 16, mfc_regs->e_rc_qp_bound_pb);
 
 	writel(0x0, mfc_regs->e_fixed_picture_qp);
 	if (!p->rc_frame && !p->rc_mb) {
@@ -2211,6 +2246,14 @@ static void s5p_mfc_try_run_v6(struct s5p_mfc_dev *dev)
 
 	/* Choose the context to run */
 	new_ctx = s5p_mfc_get_new_ctx(dev);
+	/*
+	 * One that is being stopped has no work. Running it would also clear
+	 * the flags that stop_streaming() waits for, until it times out.
+	 */
+	while (new_ctx >= 0 && dev->ctx[new_ctx]->state == MFCINST_ABORT) {
+		clear_work_bit_irqsave(dev->ctx[new_ctx]);
+		new_ctx = s5p_mfc_get_new_ctx(dev);
+	}
 	if (new_ctx < 0) {
 		/* No contexts to run */
 		if (test_and_clear_bit(0, &dev->hw_lock) == 0) {

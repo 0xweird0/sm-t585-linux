@@ -74,6 +74,7 @@ The files contain the day of the build, but not your name, computer or time zone
 | Other scripts | What |
 |---|---|
 | `THEMES="a.anim b.anim" scripts/build-release.sh` | Puts charging animations in the zip |
+| `scripts/build-camera-plugin.sh` | Builds the camera part of PipeWire, for `tools/camera/spa/` |
 | `scripts/build-nano.sh` | Builds the nano editor of the rescue shell |
 | `scripts/flash-boot.sh IMAGE` | On the tablet: writes a boot image, with backup and check |
 

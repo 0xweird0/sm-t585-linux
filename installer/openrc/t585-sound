@@ -3,6 +3,9 @@
 u=$(id -u)
 for p in pipewire-pulse wireplumber pipewire; do pkill -u "$u" -x "$p"; done
 sleep 1
+# The camera needs more picture buffers than the normal part gives
+[ ! -d /usr/local/lib/t585/spa ] ||
+	export SPA_PLUGIN_DIR=/usr/local/lib/t585/spa:/usr/lib/spa-0.2
 pipewire &
 n=0
 while [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ $n -lt 50 ]; do

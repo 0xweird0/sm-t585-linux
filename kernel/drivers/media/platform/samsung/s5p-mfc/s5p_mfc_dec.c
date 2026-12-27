@@ -191,6 +191,14 @@ static const struct s5p_mfc_fmt formats[] = {
 
 #define NUM_FORMATS ARRAY_SIZE(formats)
 
+/* The MFC of the Exynos 7870 takes a VP9 header, but never finishes a frame. */
+static bool fmt_supported(struct s5p_mfc_dev *dev, const struct s5p_mfc_fmt *fmt)
+{
+	if (dev->variant->v10x_quirks && fmt->fourcc == V4L2_PIX_FMT_VP9)
+		return false;
+	return dev->variant->version_bit & fmt->versions;
+}
+
 /* Find selected format description */
 static const struct s5p_mfc_fmt *find_format(struct v4l2_format *f, unsigned int t)
 {
@@ -344,7 +352,7 @@ static int vidioc_enum_fmt(struct file *file, struct v4l2_fmtdesc *f,
 			continue;
 		else if (!out && formats[i].type != MFC_FMT_RAW)
 			continue;
-		else if ((dev->variant->version_bit & formats[i].versions) == 0)
+		else if (!fmt_supported(dev, &formats[i]))
 			continue;
 
 		if (j == f->index)
@@ -420,7 +428,7 @@ static int vidioc_g_fmt(struct file *file, void *priv, struct v4l2_format *f)
 		   further processing stages should crop to this
 		   rectangle. */
 		pix_mp->width = ctx->buf_width;
-		pix_mp->height = ctx->buf_height;
+		pix_mp->height = ctx->contig_height ?: ctx->buf_height;
 		pix_mp->field = V4L2_FIELD_NONE;
 		pix_mp->num_planes = ctx->dst_fmt->num_planes;
 		/* Set pixelformat to the format in which MFC
@@ -481,7 +489,7 @@ static int vidioc_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 			mfc_err("Unknown codec\n");
 			return -EINVAL;
 		}
-		if ((dev->variant->version_bit & fmt->versions) == 0) {
+		if (!fmt_supported(dev, fmt)) {
 			mfc_err("Unsupported format by this MFC version.\n");
 			return -EINVAL;
 		}
@@ -491,7 +499,7 @@ static int vidioc_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 			mfc_err("Unsupported format for destination.\n");
 			return -EINVAL;
 		}
-		if ((dev->variant->version_bit & fmt->versions) == 0) {
+		if (!fmt_supported(dev, fmt)) {
 			mfc_err("Unsupported format by this MFC version.\n");
 			return -EINVAL;
 		}

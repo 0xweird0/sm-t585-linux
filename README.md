@@ -54,8 +54,8 @@ SM-T585. The same kernel and its 308 modules are made for all the distros below.
 | Wi-Fi, Bluetooth | `ath10k`, `hci_uart` | Yes |
 | Mobile data | `t585-modem`, new | Yes. No calls or SMS |
 | Speakers, headphones, microphone | `rt5659`, `s1402x` (new) | Yes. Choose headphones by hand |
-| Cameras | `s5k4h5yc`, `sr259`, both new | Photos yes. Video is slow, about 4 pictures a second |
-| Video chip | `s5p-mfc` | H.264 and VP8, not [VP9 and H.265](docs/PROBLEMS.md#youtube-does-not-play-in-gnome-web). Needs [a file from Android](docs/PROBLEMS.md#s5p-mfc-v10fw-is-missing), the installer copies it |
+| Cameras | `s5k4h5yc`, `sr259`, both new | Photos and video, 30 pictures a second |
+| Video chip | `s5p-mfc` | H.264, H.265 and VP8, not [VP9](docs/PROBLEMS.md#youtube-does-not-play-in-gnome-web). Needs [a file from Android](docs/PROBLEMS.md#s5p-mfc-v10fw-is-missing), the installer copies it |
 | Charger, battery | `sm5703`, new | Yes |
 | USB keyboard and mouse | | Not tested |
 

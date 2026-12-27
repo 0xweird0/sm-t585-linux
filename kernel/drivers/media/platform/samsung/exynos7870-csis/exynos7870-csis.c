@@ -14,6 +14,7 @@
 #include <linux/of.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
+#include <linux/prefetch.h>
 #include <linux/pm_runtime.h>
 #include <linux/workqueue.h>
 #include <media/media-device.h>
@@ -95,7 +96,8 @@ struct csis_size {
 
 #define CSIS_MAX_SIZES		4
 #define CSIS_RAW_BUFS		4
-#define CSIS_PARTS		4
+#define CSIS_PARTS		8
+#define CSIS_AHEAD		8
 #define RAW_MAX			1023
 #define RAW_BLACK		64
 #define AUTO_TARGET		130
@@ -175,6 +177,7 @@ struct csis_port {
 	struct csis_part parts[CSIS_PARTS];
 	const u16 *from;
 	u8 *to;
+	dma_addr_t to_addr;
 	struct csis_focus focus;
 	u8 curve[3][RAW_MAX + 1];
 	u32 wb_red, wb_blue;
@@ -359,6 +362,20 @@ static void csis_make_curves(struct csis_port *port)
 	csis_make_curve(port->curve[2], port->wb_blue);
 }
 
+/*
+ * The pictures are in cached memory, so that programs read them fast. The GPU
+ * and the video chip read past the cache: write the finished rows back.
+ */
+static void csis_write_back(struct csis_port *port, u32 first, u32 end)
+{
+	dma_addr_t at = port->to_addr + first * port->pix.bytesperline;
+	dma_addr_t stop = port->to_addr + end * port->pix.bytesperline;
+
+	for (at = ALIGN_DOWN(at, PAGE_SIZE); at < stop; at += PAGE_SIZE)
+		dma_sync_single_for_device(port->csis->dev, at, PAGE_SIZE,
+					   DMA_TO_DEVICE);
+}
+
 #define CSIS_STRIP		32
 
 static void csis_convert_part(struct work_struct *work)
@@ -368,6 +385,7 @@ static void csis_convert_part(struct work_struct *work)
 	const u8 *red = port->curve[0], *green = port->curve[1];
 	const u8 *blue = port->curve[2];
 	const struct csis_fmt *fmt = port->fmt;
+	bool nv12 = port->pix.pixelformat == V4L2_PIX_FMT_NV12;
 	int line = port->raw_width, right = port->pix.width - 1;
 	int down = port->pix.height - 1, begin, dx, dy, x, y, strip, end;
 
@@ -403,37 +421,75 @@ static void csis_convert_part(struct work_struct *work)
 			const u16 *g = in + fmt->green1 / 2 * line + fmt->green1 % 2;
 			const u16 *h = in + fmt->green2 / 2 * line + fmt->green2 % 2;
 			const u16 *b = in + fmt->blue / 2 * line + fmt->blue % 2;
-			u32 *o = (u32 *)(port->to + y * port->pix.bytesperline) + strip / 2;
+			u8 *o = port->to + y * port->pix.bytesperline +
+				(nv12 ? strip : strip * 2);
+			u8 *c = y % 2 ? NULL : port->to + (port->pix.height + y / 2) *
+				port->pix.bytesperline + strip;
 			int i = 0;
 
+			/* Turned pictures jump from line to line: load early */
+			if (port->turned % 180 && y % CSIS_AHEAD == 0) {
+				for (x = strip; x < end; x++) {
+					const u16 *next = in + (x - strip) * dx +
+							  CSIS_AHEAD * dy;
+
+					prefetch(next);
+					prefetch(next + line);
+				}
+			}
 			for (x = strip; x < end; x += 2, i += 2 * dx) {
 				int j = i + dx;
 				int r0 = red[r[i] & RAW_MAX], r1 = red[r[j] & RAW_MAX];
 				int b0 = blue[b[i] & RAW_MAX], b1 = blue[b[j] & RAW_MAX];
 				int g0 = green[((g[i] + h[i]) / 2) & RAW_MAX];
 				int g1 = green[((g[j] + h[j]) / 2) & RAW_MAX];
-				int y0 = (66 * r0 + 129 * g0 + 25 * b0 + 4224) >> 8;
-				int y1 = (66 * r1 + 129 * g1 + 25 * b1 + 4224) >> 8;
-				int rs = r0 + r1, gs = g0 + g1, bs = b0 + b1;
-				int u = ((-53 * rs - 104 * gs + 157 * bs) >> 9) + 128;
-				int v = ((157 * rs - 131 * gs - 26 * bs) >> 9) + 128;
+				int y0 = (47 * r0 + 157 * g0 + 16 * b0 + 4224) >> 8;
+				int y1 = (47 * r1 + 157 * g1 + 16 * b1 + 4224) >> 8;
+				int rs, gs, bs, u, v;
 
-				*o++ = y0 | clamp(u, 16, 240) << 8 | y1 << 16 |
-				       (u32)clamp(v, 16, 240) << 24;
+				if (nv12) {
+					*o++ = y0;
+					*o++ = y1;
+					if (!c)
+						continue;
+				}
+				rs = r0 + r1;
+				gs = g0 + g1;
+				bs = b0 + b1;
+				u = ((-36 * rs - 121 * gs + 157 * bs) >> 9) + 128;
+				v = ((157 * rs - 143 * gs - 14 * bs) >> 9) + 128;
+
+				u = clamp(u, 16, 240);
+				v = clamp(v, 16, 240);
+				if (nv12) {
+					*c++ = u;
+					*c++ = v;
+				} else {
+					*(u32 *)o = y0 | u << 8 | y1 << 16 |
+						    (u32)v << 24;
+					o += 4;
+				}
 			}
 		}
 	}
+
+	csis_write_back(port, part->first, part->end);
+	if (nv12)
+		csis_write_back(port, port->pix.height + part->first / 2,
+				port->pix.height + part->end / 2);
 }
 
-static void csis_convert(struct csis_port *port, const u16 *raw, u8 *out)
+static void csis_convert(struct csis_port *port, const u16 *raw, u8 *out,
+			 dma_addr_t addr)
 {
 	int i;
 
 	port->from = raw;
 	port->to = out;
+	port->to_addr = addr;
 	for (i = 0; i < CSIS_PARTS; i++) {
-		port->parts[i].first = port->pix.height * i / CSIS_PARTS;
-		port->parts[i].end = port->pix.height * (i + 1) / CSIS_PARTS;
+		port->parts[i].first = port->pix.height * i / CSIS_PARTS & ~1;
+		port->parts[i].end = port->pix.height * (i + 1) / CSIS_PARTS & ~1;
 	}
 
 	for (i = 1; i < CSIS_PARTS; i++)
@@ -669,7 +725,8 @@ static void csis_work(struct work_struct *work)
 	if (buf) {
 		out = vb2_plane_vaddr(&buf->vb.vb2_buf, 0);
 		if (out)
-			csis_convert(port, raw->mem, out);
+			csis_convert(port, raw->mem, out,
+				     vb2_dma_contig_plane_dma_addr(&buf->vb.vb2_buf, 0));
 		csis_buf_done(buf, slot->time, slot->frame,
 			      out ? VB2_BUF_STATE_DONE : VB2_BUF_STATE_ERROR);
 	}
@@ -795,6 +852,10 @@ static int csis_queue_setup(struct vb2_queue *q, unsigned int *num_bufs,
 	if (*num_planes)
 		return sizes[0] < port->pix.sizeimage ? -EINVAL : 0;
 
+	/* The processor writes these, see csis_write_back() */
+	if (port->convert && q->memory == VB2_MEMORY_MMAP)
+		q->non_coherent_mem = 1;
+
 	*num_planes = 1;
 	sizes[0] = port->pix.sizeimage;
 	return 0;
@@ -806,6 +867,11 @@ static int csis_buf_prepare(struct vb2_buffer *vb)
 
 	if (vb2_plane_size(vb, 0) < port->pix.sizeimage)
 		return -EINVAL;
+
+	if (port->convert) {
+		vb->skip_cache_sync_on_prepare = 1;
+		vb->skip_cache_sync_on_finish = 1;
+	}
 
 	vb2_set_plane_payload(vb, 0, port->pix.sizeimage);
 	return 0;
@@ -1004,8 +1070,11 @@ static struct csis_size csis_out_size(struct csis_port *port, int i, bool conver
 static int csis_fix_pix(struct csis_port *port, struct v4l2_pix_format *pix)
 {
 	bool convert = pix->pixelformat != port->fmt->pixfmt;
+	u32 pixfmt = !convert ? port->fmt->pixfmt :
+		     pix->pixelformat == V4L2_PIX_FMT_YUYV ? V4L2_PIX_FMT_YUYV :
+		     V4L2_PIX_FMT_NV12;
 	struct csis_size size;
-	u32 diff, least = U32_MAX;
+	u32 diff, line, least = U32_MAX;
 	int i, best = 0;
 
 	for (i = 0; i < port->num_sizes; i++) {
@@ -1018,19 +1087,23 @@ static int csis_fix_pix(struct csis_port *port, struct v4l2_pix_format *pix)
 		}
 	}
 	size = csis_out_size(port, best, convert);
+	line = pixfmt == V4L2_PIX_FMT_NV12 ? ALIGN(size.width, 4) : size.width * 2;
 
 	*pix = (struct v4l2_pix_format) {
 		.width = size.width,
 		.height = size.height,
-		.pixelformat = convert ? V4L2_PIX_FMT_YUYV : port->fmt->pixfmt,
+		.pixelformat = pixfmt,
 		.field = V4L2_FIELD_NONE,
-		.bytesperline = size.width * 2,
-		.sizeimage = size.width * 2 * size.height,
-		.colorspace = convert ? V4L2_COLORSPACE_SRGB : V4L2_COLORSPACE_RAW,
-		.ycbcr_enc = V4L2_YCBCR_ENC_601,
+		.bytesperline = line,
+		.sizeimage = pixfmt == V4L2_PIX_FMT_NV12 ?
+			     line * size.height * 3 / 2 : line * size.height,
+		/* The video chip takes these colours without a conversion */
+		.colorspace = convert ? V4L2_COLORSPACE_REC709 :
+				V4L2_COLORSPACE_RAW,
+		.ycbcr_enc = V4L2_YCBCR_ENC_709,
 		.quantization = convert ? V4L2_QUANTIZATION_LIM_RANGE :
 				V4L2_QUANTIZATION_FULL_RANGE,
-		.xfer_func = convert ? V4L2_XFER_FUNC_SRGB : V4L2_XFER_FUNC_NONE,
+		.xfer_func = convert ? V4L2_XFER_FUNC_709 : V4L2_XFER_FUNC_NONE,
 	};
 	return best;
 }
@@ -1040,7 +1113,7 @@ static void csis_use_pix(struct csis_port *port, struct v4l2_pix_format *pix)
 	int i = csis_fix_pix(port, pix);
 
 	port->pix = *pix;
-	port->convert = pix->pixelformat == V4L2_PIX_FMT_YUYV;
+	port->convert = pix->pixelformat != port->fmt->pixfmt;
 	port->turned = csis_turn(port);
 	port->raw_width = port->sizes[i].width;
 	port->raw_height = port->sizes[i].height;
@@ -1059,16 +1132,18 @@ static int csis_enum_fmt(struct file *file, void *fh, struct v4l2_fmtdesc *f)
 {
 	struct csis_port *port = video_drvdata(file);
 
-	if (f->index > 1 || (f->mbus_code && f->mbus_code != port->fmt->bus))
+	if (f->index > 2 || (f->mbus_code && f->mbus_code != port->fmt->bus))
 		return -EINVAL;
 
-	f->pixelformat = f->index ? port->fmt->pixfmt : V4L2_PIX_FMT_YUYV;
+	f->pixelformat = f->index == 0 ? V4L2_PIX_FMT_NV12 :
+			 f->index == 1 ? V4L2_PIX_FMT_YUYV : port->fmt->pixfmt;
 	return 0;
 }
 
 static bool csis_fmt_ok(struct csis_port *port, u32 pixfmt)
 {
-	return pixfmt == V4L2_PIX_FMT_YUYV || pixfmt == port->fmt->pixfmt;
+	return pixfmt == V4L2_PIX_FMT_NV12 || pixfmt == V4L2_PIX_FMT_YUYV ||
+	       pixfmt == port->fmt->pixfmt;
 }
 
 static int csis_enum_sizes(struct file *file, void *fh,
@@ -1082,7 +1157,7 @@ static int csis_enum_sizes(struct file *file, void *fh,
 		return -EINVAL;
 
 	size = csis_out_size(port, fsize->index,
-			     fsize->pixel_format == V4L2_PIX_FMT_YUYV);
+			     fsize->pixel_format != port->fmt->pixfmt);
 	fsize->type = V4L2_FRMSIZE_TYPE_DISCRETE;
 	fsize->discrete.width = size.width;
 	fsize->discrete.height = size.height;
@@ -1101,7 +1176,7 @@ static int csis_enum_rates(struct file *file, void *fh,
 
 	for (i = 0; i < port->num_sizes; i++) {
 		size = csis_out_size(port, i,
-				     rate->pixel_format == V4L2_PIX_FMT_YUYV);
+				     rate->pixel_format != port->fmt->pixfmt);
 		if (size.width != rate->width || size.height != rate->height)
 			continue;
 		rate->type = V4L2_FRMIVAL_TYPE_DISCRETE;
@@ -1331,7 +1406,7 @@ static int csis_sensor_found(struct v4l2_async_notifier *nf,
 	if (!device_property_read_u32(sd->dev, "rotation", &turned))
 		port->mounted = (360 - turned % 360) % 360 / 90 * 90;
 	csis_use_pix(port, &(struct v4l2_pix_format) {
-		.pixelformat = V4L2_PIX_FMT_YUYV,
+		.pixelformat = V4L2_PIX_FMT_NV12,
 		.width = port->sizes[0].width,
 		.height = port->sizes[0].height,
 	});

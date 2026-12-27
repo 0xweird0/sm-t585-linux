@@ -72,6 +72,8 @@ echo "kernel release: $KREL"
 echo "[3/6] installing modules"
 rm -rf "$OUT/modules"
 run make INSTALL_MOD_PATH="$OUT/modules" INSTALL_MOD_STRIP=1 modules_install
+# Tells the boot menu that a distro needs these modules, also when the name is the same
+(cd "$OUT/modules/lib/modules/$KREL" && find . -name '*.ko*' -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-64 > t585-build)
 run sh -c 'cd "$1" && tar czf "$2" lib' sh "$OUT/modules" "$OUT/modules.tar.gz"
 
 echo "[4/6] packing initramfs"

@@ -178,11 +178,11 @@ Tested with LineageOS 17.1. If `cp` does not find the file, search it before `um
 
 ## YouTube does not play in GNOME Web
 
-The video chip plays H.264 and VP8. It fails with VP9, which YouTube uses, and with H.265. The
-processor has to play those. The installer sets this up since v1.3. In an older distro paste this as root:
+The video chip plays H.264, H.265 and VP8, but not VP9, which YouTube uses. The processor has to
+play that. The installer sets this up since v1.3. In an older distro paste this as root:
 
 ```
-v=GST_PLUGIN_FEATURE_RANK=v4l2vp9dec:NONE,v4l2h265dec:NONE
+v=GST_PLUGIN_FEATURE_RANK=v4l2vp9dec:NONE
 echo $v >> /etc/environment
 mkdir -p /etc/environment.d
 echo $v > /etc/environment.d/51-t585-video.conf
@@ -191,6 +191,23 @@ echo $v > /etc/environment.d/51-t585-video.conf
 Alpine needs one more line: `echo "export $v" > /etc/profile.d/t585-video.sh`
 
 Then restart the tablet.
+
+## Camera videos stutter
+
+Two reasons, both solved in v1.4:
+
+- The camera driver was slow. The new boot image has the new one.
+- PipeWire 1.6 gives a camera only 4 picture buffers. "Install a distro" sets up 10.
+  Debian 13 has PipeWire 1.4, which gives 16 and needs nothing.
+
+In a distro you installed before v1.4, copy the folder `tools/camera` to the tablet, then in
+that folder:
+
+```
+sudo ./install.sh YOUR_USER
+```
+
+Restart the tablet. `sudo ./install.sh YOUR_USER remove` takes it away again.
 
 ## Scrolling is slow
 

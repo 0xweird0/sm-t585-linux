@@ -26,7 +26,7 @@ login | auto    | None: start the desktop directly | greetd
 
 # ---- Debian ----
 debian | common  | systemd-sysv dbus udev kmod sudo bash ca-certificates locales tzdata network-manager wpasupplicant modemmanager libmbim-proxy mobile-broadband-provider-info python3 bluez alsa-utils pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth gstreamer1.0-plugins-good firmware-atheros nano openssh-server libpam-systemd dbus-user-session systemd-timesyncd wireless-regdb
-debian | phosh   | phosh-tablet
+debian | phosh   | phosh-tablet gnome-snapshot loupe
 debian | plamo   | plasma-mobile-core plasma-mobile-tweaks maliit-keyboard
 debian | gnome   | gnome-core
 debian | plasma  | kde-plasma-desktop maliit-keyboard
@@ -43,7 +43,7 @@ debian | auto    | greetd xinit
 
 # ---- Ubuntu ----
 ubuntu | common  | systemd-sysv dbus udev kmod sudo bash ca-certificates locales tzdata network-manager wpasupplicant modemmanager libmbim-proxy mobile-broadband-provider-info python3 bluez alsa-utils pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth gstreamer1.0-plugins-good linux-firmware-qualcomm-wireless nano openssh-server libpam-systemd dbus-user-session systemd-timesyncd wireless-regdb
-ubuntu | phosh   | phosh-tablet
+ubuntu | phosh   | phosh-tablet gnome-snapshot loupe showtime
 ubuntu | plamo   | plasma-mobile-core plasma-mobile-tweaks plasma-keyboard
 ubuntu | gnome   | gnome-core
 ubuntu | plasma  | kde-plasma-desktop plasma-keyboard
@@ -60,7 +60,7 @@ ubuntu | auto    | greetd xinit
 
 # ---- Arch Linux ARM: no Phrog ----
 arch   | common  | sudo bash networkmanager wpa_supplicant modemmanager mobile-broadband-provider-info python bluez bluez-utils alsa-utils pipewire pipewire-pulse wireplumber gst-plugins-good mesa linux-firmware-atheros nano openssh wireless-regdb
-arch   | phosh   | phosh phoc squeekboard phosh-mobile-settings gnome-control-center gnome-console nautilus ttf-dejavu
+arch   | phosh   | phosh phoc squeekboard phosh-mobile-settings gnome-control-center gnome-console nautilus ttf-dejavu snapshot loupe showtime gst-plugins-bad
 arch   | plamo   | plasma-mobile plasma-settings plasma-keyboard konsole dolphin ttf-dejavu
 arch   | gnome   | @gnome ttf-dejavu
 arch   | plasma  | @plasma plasma-keyboard konsole dolphin ttf-dejavu
@@ -77,7 +77,7 @@ arch   | auto    | greetd xorg-xinit greetd-agreety
 
 # ---- Alpine: OpenRC instead of systemd ----
 alpine | common  | alpine-base openrc bash shadow sudo tzdata dbus eudev udev-init-scripts elogind polkit-elogind networkmanager networkmanager-cli networkmanager-wifi networkmanager-wwan wpa_supplicant modemmanager mobile-broadband-provider-info libmbim-tools python3 bluez alsa-utils pipewire pipewire-pulse pipewire-spa-bluez wireplumber wireplumber-logind gst-plugins-good mesa-dri-gallium mesa-egl mesa-gles font-dejavu linux-firmware-qca kmod nano openssh chrony chrony-openrc wireless-regdb
-alpine | phosh   | phosh phosh-mobile-settings squeekboard gnome-console nautilus
+alpine | phosh   | phosh phosh-mobile-settings squeekboard gnome-console nautilus snapshot loupe showtime
 alpine | plamo   | plasma-mobile plasma-settings plasma-keyboard konsole dolphin
 alpine | gnome   | gnome
 alpine | plasma  | plasma-desktop-meta plasma-keyboard konsole dolphin
@@ -94,7 +94,7 @@ alpine | auto    | greetd greetd-openrc xinit greetd-agreety xauth
 
 # ---- Fedora: florence instead of onboard ----
 fedora | common  | systemd systemd-udev dbus-broker kmod sudo bash shadow-utils tzdata NetworkManager NetworkManager-wifi NetworkManager-wwan wpa_supplicant ModemManager mobile-broadband-provider-info python3 bluez alsa-utils pipewire pipewire-pulseaudio wireplumber gstreamer1-plugins-good mesa-dri-drivers atheros-firmware nano openssh-server systemd-pam util-linux glibc-langpack-en chrony wireless-regdb
-fedora | phosh   | @phosh-desktop-environment
+fedora | phosh   | @phosh-desktop-environment snapshot loupe showtime pipewire-gstreamer gstreamer1-plugins-bad-free
 fedora | plamo   | @kde-mobile-environment plasma-keyboard
 fedora | gnome   | @gnome-desktop
 fedora | plasma  | @kde-desktop-environment plasma-keyboard

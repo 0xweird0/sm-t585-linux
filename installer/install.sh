@@ -559,12 +559,40 @@ pm_install() {
 	esac
 }
 
+# PipeWire 1.6 gives a camera too few picture buffers, 1.4 does not. Ours has to fit
+# the C library too. For an unknown version the distro keeps its own.
+camera_plugin() {
+	D=$R/usr/local/lib/t585/spa
+	rm -rf "$D" "$R"/etc/systemd/user/*.service.d/50-t585-camera.conf
+	v=$(inside pipewire --version 2>/dev/null | sed -n 's/^Compiled with libpipewire //p')
+	case $v in
+	1.6.*) kind=1.6; [ "$DISTRO" != alpine ] || kind=musl ;;
+	1.4.*) echo "PipeWire $v: the camera needs nothing."; return ;;
+	*) kind= ;;
+	esac
+	if [ -z "$kind" ]; then
+		echo "WARNING: PipeWire ${v:-?} is new to this installer. Camera videos can stutter."
+		return
+	fi
+	mkdir -p "$D"
+	cp -r "$I/camera/$kind/." "$I/camera/COPYING" "$D/"
+	chown -R 0:0 "$R/usr/local/lib/t585"
+	if [ "$DISTRO" != alpine ]; then
+		for s in pipewire wireplumber; do
+			mkdir -p "$R/etc/systemd/user/$s.service.d"
+			cp "$I/camera/50-t585-camera.conf" "$R/etc/systemd/user/$s.service.d/"
+		done
+	fi
+	echo "Camera part for PipeWire $v: $kind"
+}
+
 step_packages() {
 	rm -f "$R/etc/resolv.conf"
 	cp /etc/resolv.conf "$R/etc/resolv.conf"
 	no_services
 	pm_update
 	pm_install $(packages common)
+	camera_plugin
 }
 
 step_desktop() {

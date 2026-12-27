@@ -484,10 +484,15 @@ give_modules() {
 	from=/mnt/data/linux/modules/$k
 	to=/newroot/lib/modules
 	[ -L /newroot/lib ] && to=/newroot/usr/lib/modules
-	[ -d "$from" ] && [ ! -e "$to/$k" ] || return 0
+	[ -d "$from" ] || return 0
+	# The name of the kernel stays the same, so t585-build tells if it is another build
+	if [ -e "$to/$k" ]; then
+		[ -s "$from/t585-build" ] || return 0
+		[ "$(cat "$from/t585-build")" != "$(cat "$to/$k/t585-build" 2>/dev/null)" ] || return 0
+	fi
 	mkdir -p "$to"
 	rm -rf "$to/.new-$k"
-	if busybox cp -r "$from" "$to/.new-$k" && mv "$to/.new-$k" "$to/$k"; then
+	if busybox cp -r "$from" "$to/.new-$k" && rm -rf "$to/$k" && mv "$to/.new-$k" "$to/$k"; then
 		boot_stamp "modules $k copied"
 	else
 		rm -rf "$to/.new-$k"

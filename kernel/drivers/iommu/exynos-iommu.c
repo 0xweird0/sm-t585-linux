@@ -133,6 +133,10 @@ static u32 lv2ent_offset(sysmmu_iova_t iova)
 
 #define CTRL_ENABLE	0x5
 #define CTRL_BLOCK	0x7
+#define CTRL_BLOCK_NO_IRQ	0x3
+
+/* So many faults at one address in two seconds: the master will never stop */
+#define FAULTS_MAX	5000
 #define CTRL_DISABLE	0x0
 
 #define CFG_LRU		0x1
@@ -298,6 +302,10 @@ struct sysmmu_drvdata {
 	struct clk *clk_master;		/* master's device clock */
 	spinlock_t lock;		/* lock for modifying state */
 	bool active;			/* current status */
+	bool stuck;			/* master stopped after too many faults */
+	u32 fault_addr;			/* last fault */
+	unsigned int faults;		/* how often since then */
+	unsigned long fault_since;
 	struct exynos_iommu_domain *domain; /* domain we belong to */
 	struct list_head domain_node;	/* node for domain clients list */
 	struct list_head owner_node;	/* node for owner controllers list */
@@ -430,7 +438,8 @@ static struct exynos_iommu_domain *to_exynos_domain(struct iommu_domain *dom)
 
 static void sysmmu_unblock(struct sysmmu_drvdata *data)
 {
-	writel(CTRL_ENABLE, data->sfrbase + REG_MMU_CTRL);
+	writel(data->stuck ? CTRL_BLOCK_NO_IRQ : CTRL_ENABLE,
+	       data->sfrbase + REG_MMU_CTRL);
 }
 
 static bool sysmmu_block(struct sysmmu_drvdata *data)
@@ -566,7 +575,7 @@ static void show_fault_information(struct sysmmu_drvdata *data,
 {
 	sysmmu_pte_t *ent;
 
-	dev_err(data->sysmmu, "%s: [%s] %s FAULT occurred at %#x\n",
+	dev_err_ratelimited(data->sysmmu, "%s: [%s] %s FAULT occurred at %#x\n",
 		dev_name(data->master),
 		fault->type == IOMMU_FAULT_READ ? "READ" : "WRITE",
 		fault->name, fault->addr);
@@ -603,6 +612,18 @@ static irqreturn_t exynos_sysmmu_irq(int irq, void *dev_id)
 		goto out;
 	}
 	show_fault_information(data, &fault);
+
+	if (fault.addr != data->fault_addr ||
+	    time_after(jiffies, data->fault_since + 2 * HZ)) {
+		data->fault_addr = fault.addr;
+		data->fault_since = jiffies;
+		data->faults = 0;
+	}
+	if (++data->faults >= FAULTS_MAX && !data->stuck) {
+		data->stuck = true;
+		dev_err(data->sysmmu, "%s: %u faults at %#x, stopped\n",
+			dev_name(data->master), data->faults, fault.addr);
+	}
 
 	if (data->domain) {
 		ret = report_iommu_fault(&data->domain->domain, data->master,
@@ -677,6 +698,8 @@ static void __sysmmu_enable(struct sysmmu_drvdata *data)
 	__sysmmu_enable_clocks(data);
 
 	spin_lock_irqsave(&data->lock, flags);
+	data->stuck = false;
+	data->faults = 0;
 	__sysmmu_init_config(data);
 	__sysmmu_set_ptbase(data, data->pgtable);
 	writel(CTRL_BLOCK, data->sfrbase + REG_MMU_CTRL);

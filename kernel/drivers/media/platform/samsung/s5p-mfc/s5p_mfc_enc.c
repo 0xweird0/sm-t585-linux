@@ -189,7 +189,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 1,
 		.step = 1,
-		.default_value = 0,
+		.default_value = 1,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_BITRATE,
@@ -197,7 +197,7 @@ static struct mfc_control controls[] = {
 		.minimum = 1,
 		.maximum = (1 << 30) - 1,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 8000000,
 	},
 	{
 		.id = V4L2_CID_MPEG_MFC51_VIDEO_RC_REACTION_COEFF,
@@ -264,7 +264,8 @@ static struct mfc_control controls[] = {
 		.type = V4L2_CTRL_TYPE_MENU,
 		.minimum = V4L2_MPEG_VIDEO_HEADER_MODE_SEPARATE,
 		.maximum = V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME,
-		.default_value = V4L2_MPEG_VIDEO_HEADER_MODE_SEPARATE,
+		.default_value =
+			V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME,
 		.menu_skip_mask = 0,
 	},
 	{
@@ -318,7 +319,7 @@ static struct mfc_control controls[] = {
 		.type = V4L2_CTRL_TYPE_MENU,
 		.minimum = V4L2_MPEG_VIDEO_H264_LEVEL_1_0,
 		.maximum = V4L2_MPEG_VIDEO_H264_LEVEL_5_1,
-		.default_value = V4L2_MPEG_VIDEO_H264_LEVEL_1_0,
+		.default_value = V4L2_MPEG_VIDEO_H264_LEVEL_4_0,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_MPEG4_LEVEL,
@@ -383,7 +384,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 1,
 		.step = 1,
-		.default_value = 0,
+		.default_value = 1,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_H264_I_FRAME_QP,
@@ -391,7 +392,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 51,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 24,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_H264_MIN_QP,
@@ -399,7 +400,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 51,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 10,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_H264_MAX_QP,
@@ -415,7 +416,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 51,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 26,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_H264_B_FRAME_QP,
@@ -423,7 +424,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 51,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 28,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_H263_I_FRAME_QP,
@@ -432,7 +433,7 @@ static struct mfc_control controls[] = {
 		.minimum = 1,
 		.maximum = 31,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 8,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_H263_MIN_QP,
@@ -441,7 +442,7 @@ static struct mfc_control controls[] = {
 		.minimum = 1,
 		.maximum = 31,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 2,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_H263_MAX_QP,
@@ -459,7 +460,7 @@ static struct mfc_control controls[] = {
 		.minimum = 1,
 		.maximum = 31,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 10,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_H263_B_FRAME_QP,
@@ -468,7 +469,7 @@ static struct mfc_control controls[] = {
 		.minimum = 1,
 		.maximum = 31,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 12,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_MPEG4_I_FRAME_QP,
@@ -477,7 +478,7 @@ static struct mfc_control controls[] = {
 		.minimum = 1,
 		.maximum = 31,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 8,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_MPEG4_MIN_QP,
@@ -486,7 +487,7 @@ static struct mfc_control controls[] = {
 		.minimum = 1,
 		.maximum = 31,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 2,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_MPEG4_MAX_QP,
@@ -495,7 +496,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 51,
 		.step = 1,
-		.default_value = 51,
+		.default_value = 31,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_MPEG4_P_FRAME_QP,
@@ -504,7 +505,7 @@ static struct mfc_control controls[] = {
 		.minimum = 1,
 		.maximum = 31,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 10,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_MPEG4_B_FRAME_QP,
@@ -513,7 +514,7 @@ static struct mfc_control controls[] = {
 		.minimum = 1,
 		.maximum = 31,
 		.step = 1,
-		.default_value = 1,
+		.default_value = 12,
 	},
 	{
 		.id = V4L2_CID_MPEG_MFC51_VIDEO_H264_ADAPTIVE_RC_DARK,
@@ -683,7 +684,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 11,
 		.step = 1,
-		.default_value = 0,
+		.default_value = 4,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_VPX_I_FRAME_QP,
@@ -691,7 +692,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 127,
 		.step = 1,
-		.default_value = 10,
+		.default_value = 30,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_VPX_P_FRAME_QP,
@@ -699,7 +700,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 127,
 		.step = 1,
-		.default_value = 10,
+		.default_value = 36,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_VP8_PROFILE,
@@ -716,7 +717,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 51,
 		.step = 1,
-		.default_value = 0,
+		.default_value = 24,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_HEVC_P_FRAME_QP,
@@ -725,7 +726,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 51,
 		.step = 1,
-		.default_value = 0,
+		.default_value = 26,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_HEVC_B_FRAME_QP,
@@ -733,7 +734,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 51,
 		.step = 1,
-		.default_value = 0,
+		.default_value = 28,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_HEVC_MIN_QP,
@@ -741,7 +742,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 51,
 		.step = 1,
-		.default_value = 0,
+		.default_value = 10,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_HEVC_MAX_QP,
@@ -749,7 +750,7 @@ static struct mfc_control controls[] = {
 		.minimum = 0,
 		.maximum = 51,
 		.step = 1,
-		.default_value = 0,
+		.default_value = 51,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_HEVC_PROFILE,
@@ -765,7 +766,7 @@ static struct mfc_control controls[] = {
 		.minimum = V4L2_MPEG_VIDEO_HEVC_LEVEL_1,
 		.maximum = V4L2_MPEG_VIDEO_HEVC_LEVEL_6_2,
 		.step = 1,
-		.default_value = V4L2_MPEG_VIDEO_HEVC_LEVEL_1,
+		.default_value = V4L2_MPEG_VIDEO_HEVC_LEVEL_4_1,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_HEVC_TIER,
@@ -1166,16 +1167,16 @@ static int enc_post_seq_start(struct s5p_mfc_ctx *ctx)
 	struct s5p_mfc_dev *dev = ctx->dev;
 	struct s5p_mfc_enc_params *p = &ctx->enc_params;
 	struct s5p_mfc_buf *dst_mb;
+	unsigned int size = s5p_mfc_hw_call(dev->mfc_ops, get_enc_strm_size, dev);
 
-	if (p->seq_hdr_mode == V4L2_MPEG_VIDEO_HEADER_MODE_SEPARATE) {
+	/* VP8 has no header, and an empty buffer means the end to programs */
+	if (p->seq_hdr_mode == V4L2_MPEG_VIDEO_HEADER_MODE_SEPARATE && size) {
 		if (!list_empty(&ctx->dst_queue)) {
 			dst_mb = list_entry(ctx->dst_queue.next,
 					struct s5p_mfc_buf, list);
 			list_del(&dst_mb->list);
 			ctx->dst_queue_cnt--;
-			vb2_set_plane_payload(&dst_mb->b->vb2_buf, 0,
-				s5p_mfc_hw_call(dev->mfc_ops, get_enc_strm_size,
-						dev));
+			vb2_set_plane_payload(&dst_mb->b->vb2_buf, 0, size);
 			vb2_buffer_done(&dst_mb->b->vb2_buf,
 					VB2_BUF_STATE_DONE);
 		}
@@ -2598,7 +2599,11 @@ static int s5p_mfc_queue_setup(struct vb2_queue *vq,
 			*buf_count = 1;
 		if (*buf_count > MFC_MAX_BUFFERS)
 			*buf_count = MFC_MAX_BUFFERS;
-		psize[0] = ctx->enc_dst_buf_size;
+		/* Big enough for a picture that does not get smaller */
+		psize[0] = max_t(size_t, ctx->enc_dst_buf_size,
+				 ctx->luma_size + ctx->chroma_size +
+				 ctx->chroma_size_1);
+		psize[0] = ALIGN(psize[0], 512);
 		alloc_devs[0] = ctx->dev->mem_dev[BANK_L_CTX];
 	} else if (vq->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		if (ctx->src_fmt)
