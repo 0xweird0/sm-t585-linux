@@ -23,6 +23,7 @@ It works without SSH and without the password of the distro. Every step, and Wi-
 | The installer stopped | [The installer stopped](#the-installer-stopped) |
 | Firefox shows no text, or black boxes | [Missing text](#missing-text-and-black-boxes) |
 | Green flickering in Chromium | [Green flickering](#green-flickering) |
+| `s5p-mfc-v10.fw failed with error -2` | [Video chip](#s5p-mfc-v10fw-is-missing) |
 | Apps close, or the desktop restarts by itself | [No memory](#apps-close-by-themselves) |
 | Black screen, or it restarts again and again | [The tablet does not start](#the-tablet-does-not-start) |
 
@@ -150,6 +151,27 @@ sudo dmesg | grep -c "js fault"
 
 The cause is not proven yet, and there is no sure fix. It comes and goes, for example with
 videos. Try the patched Mesa from above. If it stays, open an issue.
+
+## s5p-mfc-v10.fw is missing
+
+The video chip needs this file of Samsung. Without it videos still play, but the processor does
+all the work. The first v1.2 zip and older ones did not copy it.
+
+The file is on your tablet, in Android's system partition. [Go into the
+distro](CONNECT.md#2-go-into-a-distro), or type `sudo -i` in its own terminal. Then paste:
+
+```
+mkdir -p /run/android
+mount -t ext4 -o ro,noload /dev/mmcblk0p19 /run/android
+cp /run/android/system/vendor/firmware/mfc_fw.bin /lib/firmware/s5p-mfc-v10.fw
+umount /run/android
+ls -l /lib/firmware/s5p-mfc-v10.fw
+```
+
+This only reads from Android. The last line must show the file. Then restart the tablet.
+
+Tested with LineageOS 17.1. If `cp` does not find the file, search it before `umount`:
+`find /run/android -name mfc_fw.bin`
 
 ## Apps close by themselves
 

@@ -55,7 +55,7 @@ SM-T585. The same kernel and its 308 modules are made for all the distros below.
 | Mobile data | `t585-modem`, new | Yes. No calls or SMS |
 | Speakers, headphones, microphone | `rt5659`, `s1402x` (new) | Yes. Choose headphones by hand |
 | Cameras | `s5k4h5yc`, `sr259`, both new | Photos yes. Video is slow, about 4 pictures a second |
-| Playing videos | `s5p-mfc` | Yes |
+| Video chip | `s5p-mfc` | Yes. Needs [a file from Android](docs/PROBLEMS.md#s5p-mfc-v10fw-is-missing), the installer copies it |
 | Charger, battery | `sm5703`, new | Yes |
 | USB keyboard and mouse | | Not tested |
 

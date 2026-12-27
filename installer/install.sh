@@ -478,6 +478,28 @@ step_base() {
 
 lib_dir() { [ -L "$R/lib" ] && echo "$R/usr/lib" || echo "$R/lib"; }
 
+# The video chip needs a file of Samsung. Android on this tablet has it.
+video_firmware() {
+	fw=$(lib_dir)/firmware/s5p-mfc-v10.fw sys=
+	[ ! -s "$fw" ] || return 0
+	for p in /sys/class/block/mmcblk0p*; do
+		grep -qx PARTNAME=SYSTEM "$p/uevent" && sys=/dev/${p##*/}
+	done
+	mkdir -p "$T/android" "${fw%/*}"
+	if [ -n "$sys" ] && mount -t ext4 -o ro,noload "$sys" "$T/android" 2>/dev/null; then
+		for f in system/vendor/firmware vendor/firmware system/etc/firmware etc/firmware; do
+			f=$T/android/$f/mfc_fw.bin
+			[ -f "$f" ] && [ ! -L "$f" ] && [ "$(wc -c < "$f")" -gt 100000 ] || continue
+			cp "$f" "$fw.new" && chmod 644 "$fw.new" && chown 0:0 "$fw.new" && mv "$fw.new" "$fw" && break
+			rm -f "$fw.new"
+		done
+		umount "$T/android"
+	fi
+	rmdir "$T/android" 2>/dev/null || true
+	if [ -s "$fw" ]; then echo "Copied the video firmware from Android."
+	else echo "WARNING: no video firmware in Android. Videos play without the video chip."; fi
+}
+
 step_ours() {
 	mkdir -p "$(lib_dir)/modules"
 	rm -rf "$(lib_dir)/modules/$KREL"
@@ -486,6 +508,7 @@ step_ours() {
 	if [ "$DISTRO" = alpine ]; then cp -r "$I/files/openrc/." "$R/"; else cp -r "$I/files/systemd/." "$R/"; fi
 	mkdir -p "$(lib_dir)/firmware"
 	cp -r "$I/firmware/ath10k" "$(lib_dir)/firmware/"
+	video_firmware
 	chmod 600 "$R"/etc/NetworkManager/system-connections/*
 	chown -R 0:0 "$R/etc/NetworkManager" "$(lib_dir)/modules/$KREL" "$R/usr/local"
 	echo "Modules for $KREL: $(find "$(lib_dir)/modules/$KREL" -name '*.ko*' | wc -l)"
@@ -828,6 +851,7 @@ title() {
 clean() {
 	umount_all || die "Something in $T is still in use. Restart the tablet, then clean again."
 	! mounted "$T/efs" || umount "$T/efs" || die "EFS is still mounted."
+	! mounted "$T/android" || umount "$T/android" || die "Android's system is still mounted."
 	rm -rf "$H"
 	rm -f "$IMG" "$T/formatted" "$T/answers" "$T/done" "$T/rc" "$T/helper.tar.gz"
 }
