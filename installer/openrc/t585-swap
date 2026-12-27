@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+description="Swap of the tablet"
+
+depend() {
+	need localmount
+	after modules
+}
+
+start() {
+	ebegin "Turning the swap on"
+	/usr/local/sbin/t585-swap start
+	eend $?
+}
+
+stop() {
+	ebegin "Turning the swap off"
+	/usr/local/sbin/t585-swap stop
+	eend $?
+}

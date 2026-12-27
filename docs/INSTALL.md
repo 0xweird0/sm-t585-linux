@@ -61,6 +61,8 @@ In the boot menu tap **Install a distro** and answer with the touch keyboard.
 |---|---|
 | Wi-Fi | Type the number of your network, then the password. Hidden network: `h`, then its name |
 | Size | A limit from 4 to 20 GB. The space is only used when it is filled |
+| Swap | **zram** is best: compressed in the RAM, fast, and it does not wear the storage. A file on the storage or no swap is possible too. The size is filled in for you |
+| Patched Mesa | The graphics driver with fixes for this GPU, from [mesa-t830-fix](https://github.com/0xweird0/mesa-t830-fix). Without it Firefox can show no text and black boxes. You can turn it off later |
 
 Keep the charger in. It can take an hour or more. Then the new system is in the boot menu.
 

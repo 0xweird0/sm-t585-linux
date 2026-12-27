@@ -13,7 +13,8 @@ IMG=$T/new.img
 KREL=$(uname -r)
 MAX_GB=20
 NEED_GB=4
-STEPS="check net helper image base ours packages desktop user modem finish"
+STEPS="check net helper image base ours packages desktop mesa swap user modem finish"
+MESA_URL=https://github.com/0xweird0/mesa-t830-fix/releases/latest/download
 P=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 say() { printf '\n\033[7m %s \033[0m\n' "$*"; }
@@ -183,13 +184,73 @@ ask_file() {
 	case $a in '' | *[!A-Za-z0-9-]*) echo "Not possible."; sleep 1 ;; *) FILE=$a ;; esac
 }
 
+ram_mb() { awk '/^MemTotal/ { print int($2 / 1024) }' /proc/meminfo; }
+
+swap_name() {
+	case $SWAP in
+	zram) echo "zram, $SWAP_MB MB" ;;
+	file) echo "File, $SWAP_MB MB" ;;
+	*) echo "No swap" ;;
+	esac
+}
+
+ask_swap() {
+	printf '\033[2J\033[H'
+	say "Swap"
+	cat <<EOF
+
+Swap helps when the $(ram_mb) MB of RAM are full. Without it apps can crash.
+
+   1  zram, compressed in the RAM (recommended)
+      Fast, and does not wear the storage.
+   2  File on the storage
+      Slower, takes space in the image, and wears the storage.
+   3  No swap
+EOF
+	while :; do
+		printf '\nNumber: '; read -r a || exit 1
+		case $a in
+		1) SWAP=zram; best=$(($(ram_mb) * 5 / 4)); max=$(($(ram_mb) * 2)); break ;;
+		2) SWAP=file; best=2048; max=4096; break ;;
+		3) SWAP=none; SWAP_MB=0; return ;;
+		esac
+	done
+	while :; do
+		printf '\nSize in MB, from 256 to %s. Enter = %s: ' "$max" "$best"; read -r a || exit 1
+		case $a in '') SWAP_MB=$best; return ;; *[!0-9]* | ??????*) continue ;; esac
+		[ "$a" -ge 256 ] && [ "$a" -le "$max" ] && { SWAP_MB=$a; return; }
+	done
+}
+
+ask_mesa() {
+	printf '\033[2J\033[H'
+	say "Patched Mesa"
+	cat <<'EOF'
+
+Mesa is the graphics driver of the distro. The normal one has bugs on this
+GPU (Mali-T830): missing text and black boxes, for example in Firefox.
+
+The patched one is downloaded from
+github.com/0xweird0/mesa-t830-fix, always the newest release.
+It goes to /opt/mesa-t830. The normal Mesa stays, and you can go back with
+  sudo sh /opt/mesa-t830/setup.sh off
+EOF
+	while :; do
+		printf '\nInstall the patched Mesa? y/n: '; read -r a || exit 1
+		case $a in y | Y | yes) MESA=yes; return ;; n | N | no) MESA=no; return ;; esac
+	done
+}
+
 free_gb() { df -k "$L" | awk 'END { print int($(NF - 2) / 1048576) }'; }
 
 ask_all() {
 	DISTRO=; DESK=; LOGIN=; SIZE=8; USER_NAME=; HASH=; ZONE=UTC; FILE=; SSH=no; MODEM=yes; WIFI_NEW=
+	SWAP=zram; SWAP_MB=$(($(ram_mb) * 5 / 4)); MESA=no
 	choose "Which distro?" distro; DISTRO=$REPLY_ID; FILE=$DISTRO
 	choose "Which desktop?" desktop; DESK=$REPLY_ID; LOGIN=$(best_login)
 	[ "$DESK" = none ] && SSH=yes
+	ask_swap
+	[ "$DESK" = none ] || ask_mesa
 	[ -n "$(conf_get wifiname)" ] || online || ask_wifi
 	while :; do
 		printf '\033[2J\033[H'
@@ -207,6 +268,8 @@ ask_all() {
    8  Boot menu name  $FILE
    9  Login by SSH    $SSH
   10  SIM and modem   $MODEM
+  11  Swap            $(swap_name)
+  12  Patched Mesa    $MESA
 
    i  Install         q  Leave, nothing is changed
 
@@ -225,6 +288,8 @@ EOF
 		8) ask_file ;;
 		9) [ "$SSH" = yes ] && SSH=no || SSH=yes ;;
 		10) [ "$MODEM" = yes ] && MODEM=no || MODEM=yes ;;
+		11) ask_swap ;;
+		12) ask_mesa ;;
 		q) exit 0 ;;
 		i)
 			[ -n "$USER_NAME" ] && [ -n "$HASH" ] || { ask_user; continue; }
@@ -237,7 +302,7 @@ EOF
 
 save_answers() {
 	( umask 077
-	  for v in DISTRO DESK LOGIN SIZE USER_NAME HASH ZONE FILE SSH MODEM; do
+	  for v in DISTRO DESK LOGIN SIZE USER_NAME HASH ZONE FILE SSH MODEM SWAP SWAP_MB MESA; do
 		eval "printf \"%s='%s'\\n\" $v \"\$$v\""
 	  done > "$T/answers" )
 }
@@ -479,6 +544,42 @@ step_desktop() {
 	[ "$DISTRO" != alpine ] || [ "$DESK" = none ] || alpine_mesa
 }
 
+get_mesa() {
+	f=mesa-t830-glibc.tar.xz; [ "$DISTRO" != alpine ] || f=mesa-t830-musl.tar.xz
+	rm -rf "$R/.mesa"; mkdir -p "$R/.mesa"
+	for x in "$f" SHA256SUMS; do
+		helper curl -fL --retry 5 --retry-all-errors -o "/target/.mesa/$x" "$MESA_URL/$x" || return 1
+	done
+	( cd "$R/.mesa" && grep " $f\$" SHA256SUMS | sha256sum -c - ) || return 1
+	rm -rf "$R/opt/mesa-t830"
+	helper tar -xJf "/target/.mesa/$f" -C /target || return 1
+	inside sh /opt/mesa-t830/setup.sh on
+}
+
+step_mesa() {
+	[ "$MESA" = yes ] || { echo "Not wanted."; return; }
+	get_mesa || echo "WARNING: no patched Mesa. The distro uses its normal one."
+	rm -rf "$R/.mesa"
+}
+
+step_swap() {
+	printf 'KIND=%s\nSIZE_MB=%s\n' "$SWAP" "$SWAP_MB" > "$R/etc/t585-swap.conf"
+	rm -f "$R/swapfile"
+	[ "$SWAP" != none ] || { echo "Not wanted."; return; }
+	left=$(df -m "$R" | awk 'END { print $(NF - 2) }')
+	if [ "$SWAP" = file ] && [ "$left" -lt $((SWAP_MB + 1024)) ]; then
+		echo "WARNING: only $left MB free in the image. Using zram, not a file."
+		SWAP=zram; SWAP_MB=$(($(ram_mb) * 5 / 4))
+		printf 'KIND=%s\nSIZE_MB=%s\n' "$SWAP" "$SWAP_MB" > "$R/etc/t585-swap.conf"
+	fi
+	if [ "$SWAP" = file ]; then
+		( umask 077; dd if=/dev/zero of="$R/swapfile" bs=1M count="$SWAP_MB" )
+		inside mkswap /swapfile
+	fi
+	enable t585-swap
+	swap_name
+}
+
 MESA_VERSION=25.1.9-r0
 MESA_FROM=https://dl-cdn.alpinelinux.org/alpine/v3.22
 alpine_mesa() {
@@ -718,7 +819,8 @@ title() {
 	helper) echo "Tools for the installation" ;; image) echo "Empty image" ;;
 	base) echo "Download $(link 2)" ;; ours) echo "Drivers of the tablet" ;;
 	packages) echo "Updates and basic programs" ;;
-	desktop) echo "$(name_of desktop "$DESK")" ;; user) echo "User and settings" ;;
+	desktop) echo "$(name_of desktop "$DESK")" ;; mesa) echo "Patched Mesa" ;;
+	swap) echo "Swap" ;; user) echo "User and settings" ;;
 	modem) echo "SIM and modem" ;; finish) echo "Check and finish" ;;
 	esac
 }

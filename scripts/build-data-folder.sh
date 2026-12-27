@@ -20,6 +20,7 @@ F=$D/installer/files
 C=$F/common
 put() { install -D -m "$1" "$2" "$3"; }
 put 755 "$T/audio/gtaxllte-audio-init.sh" "$C/usr/local/bin/gtaxllte-audio-init.sh"
+put 755 "$T/swap/t585-swap" "$C/usr/local/sbin/t585-swap"
 put 755 "$T/modem/modemd-mbim.py" "$C/usr/local/lib/t585-modem/modemd-mbim.py"
 put 644 "$T/camera/51-camera-sides.conf" "$C/etc/wireplumber/wireplumber.conf.d/51-camera-sides.conf"
 put 644 "$T/camera/GstVP8Enc.prs" "$C/etc/skel/.local/share/gstreamer-1.0/presets/GstVP8Enc.prs"
@@ -27,8 +28,10 @@ put 644 "$T/debian/50-bluetooth-music-only.conf" "$C/etc/wireplumber/wireplumber
 put 644 "$T/debian/90-usb-gadget.conf" "$C/etc/NetworkManager/conf.d/90-usb-gadget.conf"
 put 600 "$T/debian/usb-to-pc.nmconnection" "$C/etc/NetworkManager/system-connections/usb-to-pc.nmconnection"
 put 644 "$T/audio/gtaxllte-audio-init.service" "$F/systemd/etc/systemd/system/t585-audio.service"
+put 644 "$T/swap/t585-swap.service" "$F/systemd/etc/systemd/system/t585-swap.service"
 put 644 "$T/modem/t585-modem.service" "$F/systemd/etc/systemd/system/t585-modem.service"
 put 755 "$ROOT/installer/openrc/t585-audio" "$F/openrc/etc/init.d/t585-audio"
+put 755 "$ROOT/installer/openrc/t585-swap" "$F/openrc/etc/init.d/t585-swap"
 put 755 "$ROOT/installer/openrc/t585-modem" "$F/openrc/etc/init.d/t585-modem"
 put 755 "$ROOT/installer/openrc/t585-sound" "$F/openrc/usr/local/bin/t585-sound"
 put 644 "$ROOT/installer/openrc/t585-sound.desktop" "$F/openrc/etc/xdg/autostart/t585-sound.desktop"

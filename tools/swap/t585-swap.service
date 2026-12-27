@@ -1,0 +1,18 @@
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+[Unit]
+Description=Swap of the tablet
+DefaultDependencies=no
+RequiresMountsFor=/usr/local
+After=local-fs.target
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/t585-swap start
+ExecStop=/usr/local/sbin/t585-swap stop
+
+[Install]
+WantedBy=multi-user.target

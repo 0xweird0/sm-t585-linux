@@ -1,0 +1,40 @@
+#!/bin/sh
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+#
+# Turns the swap on or off. /etc/t585-swap.conf says which one:
+#   KIND=zram     compressed, in the RAM
+#   KIND=file     /swapfile on the storage
+#   KIND=none
+#   SIZE_MB=2252  empty = 5/4 of the RAM for zram
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+KIND=zram; SIZE_MB=
+[ ! -r /etc/t585-swap.conf ] || . /etc/t585-swap.conf
+Z=/sys/block/zram0
+
+used() { awk -v s="$1" '$1 == s { f = 1 } END { exit !f }' /proc/swaps; }
+
+start() {
+	case $KIND in
+	zram)
+		[ -e $Z ] || modprobe zram || exit 1
+		! used /dev/zram0 || return 0
+		[ -n "$SIZE_MB" ] || SIZE_MB=$(awk '/^MemTotal/ { print int($2 * 5 / 4096) }' /proc/meminfo)
+		echo 1 > $Z/reset
+		echo zstd > $Z/comp_algorithm
+		echo "${SIZE_MB}M" > $Z/disksize || exit 1
+		mkswap /dev/zram0 > /dev/null && swapon -p 100 /dev/zram0 ;;
+	file)
+		used /swapfile || swapon /swapfile ;;
+	esac
+}
+
+stop() {
+	! used /swapfile || swapoff /swapfile
+	! used /dev/zram0 || { swapoff /dev/zram0 && echo 1 > $Z/reset; }
+}
+
+case $1 in
+start | stop) "$1" ;;
+*) echo "t585-swap start | stop"; exit 2 ;;
+esac

@@ -10,6 +10,8 @@ If Linux does not start, the tablet opens the rescue shell and shows the reason.
 | `/data is damaged` | [Damaged](#data-is-damaged) |
 | `the file of ... does not open` | [A distro does not start](#a-distro-does-not-start) |
 | The installer stopped | [The installer stopped](#the-installer-stopped) |
+| Firefox shows no text, or black boxes | [Missing text](#missing-text-and-black-boxes) |
+| Apps close, or the desktop restarts by itself | [No memory](#apps-close-by-themselves) |
 | Black screen, or it restarts again and again | [The tablet does not start](#the-tablet-does-not-start) |
 
 ## Back to Android
@@ -84,6 +86,32 @@ It tries the failed step again. To forget it and free the space: `sh install.sh 
 
 TWRP does not come? Hold **Power, Home and Volume down** for download mode, and flash your
 backup from the PC with Odin or Heimdall.
+
+## Missing text and black boxes
+
+That is a bug in Mesa, the graphics driver of the distro. Install the
+[patched Mesa](https://github.com/0xweird0/mesa-t830-fix#install), or answer yes to it in the
+installer.
+
+## Apps close by themselves
+
+Often the memory is full. Is there swap?
+
+```
+cat /proc/swaps
+```
+
+Only one line means no swap. The installer sets it up since v1.2. In an older distro, install
+zram, for example `sudo apt install systemd-zram-generator` in Debian and Ubuntu, and write
+this into `/etc/systemd/zram-generator.conf`:
+
+```
+[zram0]
+zram-size = ram * 5 / 4
+compression-algorithm = zstd
+```
+
+Then restart. Change the swap of a new distro in `/etc/t585-swap.conf`.
 
 ## Still not working
 
