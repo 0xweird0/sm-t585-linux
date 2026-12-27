@@ -31,6 +31,6 @@ cp "$ROOT/LICENSE" maker/animation-maker/
 find maker -exec touch -d "$DAY" {} +
 (cd maker && python3 -m zipfile -c ../animation-maker.zip animation-maker)
 rm -r maker
-cp "$ROOT/scripts/boot-backup.py" .
+cp "$ROOT/scripts/boot-backup.py" "$ROOT/scripts/connect.py" .
 python3 -m zipfile -l t585-linux.zip
-sha256sum t585-linux.zip animation-maker.zip boot-backup.py
+sha256sum t585-linux.zip animation-maker.zip boot-backup.py connect.py

@@ -42,8 +42,10 @@ How to fix it: [Problems](PROBLEMS.md)
 
 | Over | How |
 |---|---|
-| USB | Always on: `nc 10.55.0.2 4444` |
-| Wi-Fi | Tap **Wi-Fi shell**. The address is at the top: `nc ADDRESS 4444` |
+| USB | Always on: `python3 connect.py` |
+| Wi-Fi | Tap **Wi-Fi shell**. The address is at the top: `python3 connect.py ADDRESS` |
+
+Every step, and how to go into a distro from here: [Connect from a PC](CONNECT.md)
 
 > **Warning:** this is a root shell without a password. Turn on Wi-Fi only in a network
 > you trust.

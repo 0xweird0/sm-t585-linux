@@ -3,6 +3,17 @@
 If Linux does not start, the tablet opens the rescue shell and shows the reason. Type
 `diagnose` to see it again.
 
+**Connect from a PC first.** Then you can paste the commands of this page. Open the **Rescue
+shell** in the boot menu, connect the USB cable, and run on the PC:
+
+| You want to repair | On the PC |
+|---|---|
+| A distro | `python3 connect.py --distro` |
+| Something else | `python3 connect.py` |
+
+It works without SSH and without the password of the distro. Every step, and Wi-Fi:
+[Connect from a PC](CONNECT.md)
+
 | What you see | Go to |
 |---|---|
 | I just want Android back | [Back to Android](#back-to-android) |
@@ -11,6 +22,7 @@ If Linux does not start, the tablet opens the rescue shell and shows the reason.
 | `the file of ... does not open` | [A distro does not start](#a-distro-does-not-start) |
 | The installer stopped | [The installer stopped](#the-installer-stopped) |
 | Firefox shows no text, or black boxes | [Missing text](#missing-text-and-black-boxes) |
+| Green flickering in Chromium | [Green flickering](#green-flickering) |
 | Apps close, or the desktop restarts by itself | [No memory](#apps-close-by-themselves) |
 | Black screen, or it restarts again and again | [The tablet does not start](#the-tablet-does-not-start) |
 
@@ -64,8 +76,10 @@ be broken.
 
 ## A distro does not start
 
-Type `reboot`, and start another one. If its file is damaged, install it again. The other
-distros are not touched.
+Type `reboot`, and start another one. The other distros are not touched.
+
+To repair it, [go into it from the PC](CONNECT.md#2-go-into-a-distro).
+If its file is damaged, install it again.
 
 ## The installer stopped
 
@@ -89,13 +103,57 @@ backup from the PC with Odin or Heimdall.
 
 ## Missing text and black boxes
 
-That is a bug in Mesa, the graphics driver of the distro. Install the
-[patched Mesa](https://github.com/0xweird0/mesa-t830-fix#install), or answer yes to it in the
-installer.
+That is a bug in Mesa, the graphics driver of the distro, not in the kernel. The patched Mesa
+fixes it. The same page in Firefox on Debian 13:
+
+| Mesa | GPU errors |
+|---|---|
+| Debian's 26.1.6 | 465 |
+| Patched 26.3.3 | 0 |
+
+**New distro:** answer `y` when the installer asks for the patched Mesa.
+
+**Distro you already have:**
+
+1. [Go into the distro from the PC](CONNECT.md#2-go-into-a-distro). The tablet needs Wi-Fi.
+2. Debian and Ubuntu: `apt update && apt install -y wget xz-utils`
+3. Paste this:
+
+```
+cd /root
+wget https://github.com/0xweird0/mesa-t830-fix/releases/latest/download/mesa-t830-glibc.tar.xz
+tar xJf mesa-t830-glibc.tar.xz -C /
+sh /opt/mesa-t830/setup.sh on
+```
+
+4. Type `exit`, wait until the distro is closed, and restart the tablet.
+
+For Alpine take `mesa-t830-musl.tar.xz`, in both lines.
+
+**Does the distro still run well?** Then you can paste it in its own terminal too. Type
+`sudo -i` first.
+
+| Good to know | |
+|---|---|
+| `wget` not found, or `xz: Cannot exec` | Step 2 is missing |
+| Back to the normal Mesa | `sh /opt/mesa-t830/setup.sh off`, then restart |
+| Flatpak and Snap apps | They bring their own Mesa, so the bug can stay there |
+| Tested | Debian and Ubuntu. Alpine only shortly. Arch and Fedora not yet |
+
+**Is it this bug?** This counts the GPU errors, in a terminal of the running distro:
+
+```
+sudo dmesg | grep -c "js fault"
+```
+
+## Green flickering
+
+The cause is not proven yet, and there is no sure fix. It comes and goes, for example with
+videos. Try the patched Mesa from above. If it stays, open an issue.
 
 ## Apps close by themselves
 
-Often the memory is full. Is there swap?
+Often the memory is full. Is there swap? In a terminal of the running distro:
 
 ```
 cat /proc/swaps

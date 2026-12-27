@@ -50,6 +50,7 @@ scripts/build-release.sh    # the zips
 | `out/release/t585-linux.zip` | Flash it in TWRP |
 | `out/release/animation-maker.zip` | The animation maker, for a PC |
 | `out/release/boot-backup.py` | Saves and restores the boot image, for a PC |
+| `out/release/connect.py` | Opens the rescue shell or a distro on a PC |
 | `out/boot-gtaxllte-linux-root.img` | Only the boot image. At most 33,554,432 bytes |
 
 The files contain the day of the build, but not your name, computer or time zone.

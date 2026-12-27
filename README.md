@@ -50,7 +50,7 @@ SM-T585. The same kernel and its 308 modules are made for all the distros below.
 | Hardware | Driver | Works |
 |---|---|---|
 | Screen, touch | `exynos-drm`, `stmfts` | Yes |
-| GPU | `panfrost` | Yes |
+| GPU | `panfrost` | Yes. Some apps need the [patched Mesa](docs/PROBLEMS.md#missing-text-and-black-boxes) |
 | Wi-Fi, Bluetooth | `ath10k`, `hci_uart` | Yes |
 | Mobile data | `t585-modem`, new | Yes. No calls or SMS |
 | Speakers, headphones, microphone | `rt5659`, `s1402x` (new) | Yes. Choose headphones by hand |
@@ -75,7 +75,7 @@ drivers, shows the menu, and starts the Linux you choose.
 | In the menu | What it does |
 |---|---|
 | Your distros | Each Linux is one file in the tablet's storage |
-| **Install a distro** | Downloads and installs one: distro, desktop, Wi-Fi |
+| **Install a distro** | Downloads and installs one: distro, desktop, Wi-Fi, swap, patched Mesa |
 | **Flash Android boot** | Goes back to Android |
 | **Rescue shell** | A terminal with a touch keyboard, also from a PC over USB |
 | **Charging look** | Chooses the charging animation |
@@ -158,14 +158,24 @@ TWRP tap **Backup**, choose only **Boot**, and name it `linux`.
 
 ## Distros
 
+<p align="center">
+<img src="docs/images/ubuntu-phosh.jpg" width="49%" alt="Ubuntu 26.04 with Phosh on the tablet: the home screen with apps">
+<img src="docs/images/ubuntu-details.jpg" width="49%" alt="System details in Ubuntu 26.04: 8 cores, Mali-T830, Linux 7.3.10">
+</p>
+<p align="center"><sub>Ubuntu 26.04 with Phosh on the tablet.</sub></p>
+
 | Distro | State |
 |---|---|
 | Debian 13 | Works, tested on the tablet |
+| Ubuntu 26.04 | Works, tested on the tablet with Phosh |
 | Alpine 3.25 | Works, tested on the tablet |
-| Ubuntu 26.04, Arch Linux ARM, Fedora 44 | Not tested on the tablet yet |
+| Arch Linux ARM, Fedora 44 | Not tested on the tablet yet |
 
 Desktops: Phosh and Plasma Mobile (made for touch), GNOME, KDE Plasma, Xfce, LXQt,
 MATE, Cinnamon, COSMIC. Not every distro has all of them.
+
+**Graphics:** the normal Mesa has bugs on this GPU. The installer asks if you want the
+[patched one](https://github.com/0xweird0/mesa-t830-fix).
 
 ## Guides
 
@@ -173,6 +183,7 @@ MATE, Cinnamon, COSMIC. Not every distro has all of them.
 |---|---|
 | [Install](docs/INSTALL.md) | Every step, update, remove |
 | [Problems](docs/PROBLEMS.md) | What the tablet says, and how to fix it |
+| [Connect from a PC](docs/CONNECT.md) | Repair a distro that does not start, over USB or Wi-Fi |
 | [Boot menu](docs/BOOT-MENU.md) | Every line, all settings, the rescue shell |
 | [SIM and modem](docs/MODEM.md) | How mobile data works, and your private data |
 | [Build](docs/BUILD.md) | Make the zip yourself, and what is changed in the kernel |
