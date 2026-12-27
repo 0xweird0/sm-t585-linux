@@ -1,0 +1,13 @@
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+[Unit]
+Description=Full processor clock
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/t585-clock start
+ExecStop=/usr/local/sbin/t585-clock stop
+
+[Install]
+WantedBy=multi-user.target

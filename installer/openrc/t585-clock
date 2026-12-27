@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+description="Full processor clock"
+
+depend() {
+	need sysfs
+	after modules
+}
+
+start() {
+	ebegin "Setting the full processor clock"
+	/usr/local/sbin/t585-clock start
+	eend $?
+}
+
+stop() {
+	ebegin "Letting the processor clock follow the load"
+	/usr/local/sbin/t585-clock stop
+	eend $?
+}

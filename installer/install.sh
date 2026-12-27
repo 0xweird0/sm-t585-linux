@@ -232,8 +232,8 @@ GPU (Mali-T830): missing text and black boxes, for example in Firefox.
 
 The patched one is downloaded from
 github.com/0xweird0/mesa-t830-fix, always the newest release.
-It goes to /opt/mesa-t830. The normal Mesa stays, and you can go back with
-  sudo sh /opt/mesa-t830/setup.sh off
+It goes to /usr/lib/mt830. The normal Mesa stays, and you can go back with
+  sudo sh /usr/lib/mt830/setup.sh off
 EOF
 	while :; do
 		printf '\nInstall the patched Mesa? y/n: '; read -r a || exit 1
@@ -500,6 +500,12 @@ video_firmware() {
 	else echo "WARNING: no video firmware in Android. Videos play without the video chip."; fi
 }
 
+# Some logins read only /etc/environment.
+video_settings() {
+	v=$(sed -n 's/^export //p' "$R/etc/profile.d/t585-video.sh")
+	grep -qxF "$v" "$R/etc/environment" 2>/dev/null || echo "$v" >> "$R/etc/environment"
+}
+
 step_ours() {
 	mkdir -p "$(lib_dir)/modules"
 	rm -rf "$(lib_dir)/modules/$KREL"
@@ -509,6 +515,7 @@ step_ours() {
 	mkdir -p "$(lib_dir)/firmware"
 	cp -r "$I/firmware/ath10k" "$(lib_dir)/firmware/"
 	video_firmware
+	video_settings
 	chmod 600 "$R"/etc/NetworkManager/system-connections/*
 	chown -R 0:0 "$R/etc/NetworkManager" "$(lib_dir)/modules/$KREL" "$R/usr/local"
 	echo "Modules for $KREL: $(find "$(lib_dir)/modules/$KREL" -name '*.ko*' | wc -l)"
@@ -574,9 +581,13 @@ get_mesa() {
 		helper curl -fL --retry 5 --retry-all-errors -o "/target/.mesa/$x" "$MESA_URL/$x" || return 1
 	done
 	( cd "$R/.mesa" && grep " $f\$" SHA256SUMS | sha256sum -c - ) || return 1
-	rm -rf "$R/opt/mesa-t830"
+	rm -rf "$R/opt/mesa-t830" "$R/usr/lib/mt830"
 	helper tar -xJf "/target/.mesa/$f" -C /target || return 1
-	inside sh /opt/mesa-t830/setup.sh on
+	for d in /usr/lib/mt830 /opt/mesa-t830; do
+		[ -e "$R$d/setup.sh" ] || continue
+		inside sh $d/setup.sh on; return
+	done
+	return 1
 }
 
 step_mesa() {
@@ -720,9 +731,9 @@ step_user() {
 		for s in devfs dmesg udev udev-trigger udev-settle; do LEVEL=sysinit enable $s; done
 		for s in hwclock modules sysctl hostname bootmisc syslog; do LEVEL=boot enable $s; done
 		for s in mount-ro killprocs savecache; do LEVEL=shutdown enable $s; done
-		enable dbus elogind polkit bluetooth networkmanager modemmanager chronyd udev-postmount t585-audio
+		enable dbus elogind polkit bluetooth networkmanager modemmanager chronyd udev-postmount t585-audio t585-clock
 	else
-		enable NetworkManager ModemManager bluetooth t585-audio
+		enable NetworkManager ModemManager bluetooth t585-audio t585-clock
 		if has_unit chronyd; then enable chronyd; else enable systemd-timesyncd; fi
 		[ "$DISTRO" != ubuntu ] || : > "$R/etc/NetworkManager/conf.d/10-globally-managed-devices.conf"
 		for s in systemd-networkd systemd-networkd-wait-online; do

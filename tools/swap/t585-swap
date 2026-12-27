@@ -21,7 +21,7 @@ start() {
 		! used /dev/zram0 || return 0
 		[ -n "$SIZE_MB" ] || SIZE_MB=$(awk '/^MemTotal/ { print int($2 * 5 / 4096) }' /proc/meminfo)
 		echo 1 > $Z/reset
-		echo zstd > $Z/comp_algorithm
+		echo lz4 > $Z/comp_algorithm
 		echo "${SIZE_MB}M" > $Z/disksize || exit 1
 		mkswap /dev/zram0 > /dev/null && swapon -p 100 /dev/zram0 ;;
 	file)

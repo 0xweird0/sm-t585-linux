@@ -1,0 +1,17 @@
+#!/bin/sh
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+#
+# start: full processor clock. Changing the clock is slow on this tablet, and
+#        that makes scrolling jerky. It needs a little more battery.
+# stop:  the clock follows the load again.
+case $1 in
+start) g=performance ;;
+stop) g=schedutil ;;
+*) echo "t585-clock start | stop"; exit 2 ;;
+esac
+r=0
+for f in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+	echo $g > "$f" || r=1
+done
+exit $r

@@ -124,7 +124,7 @@ fixes it. The same page in Firefox on Debian 13:
 cd /root
 wget https://github.com/0xweird0/mesa-t830-fix/releases/latest/download/mesa-t830-glibc.tar.xz
 tar xJf mesa-t830-glibc.tar.xz -C /
-sh /opt/mesa-t830/setup.sh on
+sh /usr/lib/mt830/setup.sh on
 ```
 
 4. Type `exit`, wait until the distro is closed, and restart the tablet.
@@ -137,7 +137,8 @@ For Alpine take `mesa-t830-musl.tar.xz`, in both lines.
 | Good to know | |
 |---|---|
 | `wget` not found, or `xz: Cannot exec` | Step 2 is missing |
-| Back to the normal Mesa | `sh /opt/mesa-t830/setup.sh off`, then restart |
+| Back to the normal Mesa | `sh /usr/lib/mt830/setup.sh off`, then restart |
+| You have it in `/opt/mesa-t830` | That is the first version. Web pages in GNOME Web cannot use it. Do the steps above, restart, then `rm -r /opt/mesa-t830` |
 | Flatpak and Snap apps | They bring their own Mesa, so the bug can stay there |
 | Tested | Debian and Ubuntu. Alpine only shortly. Arch and Fedora not yet |
 
@@ -168,10 +169,46 @@ umount /run/android
 ls -l /lib/firmware/s5p-mfc-v10.fw
 ```
 
-This only reads from Android. The last line must show the file. Then restart the tablet.
+This only reads from Android. The last line must show the file.
+
+**Also do the next step**, or YouTube stops in GNOME Web. Then restart the tablet.
 
 Tested with LineageOS 17.1. If `cp` does not find the file, search it before `umount`:
 `find /run/android -name mfc_fw.bin`
+
+## YouTube does not play in GNOME Web
+
+The video chip plays H.264 and VP8. It fails with VP9, which YouTube uses, and with H.265. The
+processor has to play those. The installer sets this up since v1.3. In an older distro paste this as root:
+
+```
+v=GST_PLUGIN_FEATURE_RANK=v4l2vp9dec:NONE,v4l2h265dec:NONE
+echo $v >> /etc/environment
+mkdir -p /etc/environment.d
+echo $v > /etc/environment.d/51-t585-video.conf
+```
+
+Alpine needs one more line: `echo "export $v" > /etc/profile.d/t585-video.sh`
+
+Then restart the tablet.
+
+## Scrolling is slow
+
+Changing the processor clock is slow on this tablet. With the full clock all the time, scrolling
+in GNOME Web went from 10 to 21 pictures a second. It needs about 15% more power. The
+installer sets this up since v1.3. In an older distro with systemd paste this as root, then restart:
+
+```
+for p in 0 4; do
+echo "w /sys/devices/system/cpu/cpufreq/policy$p/scaling_governor - - - - performance"
+done > /etc/tmpfiles.d/t585-clock.conf
+```
+
+| Rather save battery? | |
+|---|---|
+| New distro | `sudo systemctl disable --now t585-clock` |
+| Alpine | `rc-update del t585-clock`, then restart |
+| You pasted the lines above | `sudo rm /etc/tmpfiles.d/t585-clock.conf`, then restart |
 
 ## Apps close by themselves
 
@@ -188,7 +225,7 @@ this into `/etc/systemd/zram-generator.conf`:
 ```
 [zram0]
 zram-size = ram * 5 / 4
-compression-algorithm = zstd
+compression-algorithm = lz4
 ```
 
 Then restart. Change the swap of a new distro in `/etc/t585-swap.conf`.
