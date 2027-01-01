@@ -9,6 +9,10 @@
 */
 
 #include <linux/kernel.h>
+#include <linux/kstrtox.h>
+#include <linux/cleanup.h>
+#include <linux/mutex.h>
+#include <linux/moduleparam.h>
 #include <linux/module.h>
 
 #include <linux/i2c.h>
@@ -862,8 +866,8 @@ static int exynos5_i2c_xfer_msg(struct exynos5_i2c *i2c,
 #define SEQ_MAX_DATA		8
 
 static bool modem_shares_bus;
-module_param(modem_shares_bus, bool, 0644);
-MODULE_PARM_DESC(modem_shares_bus, "take turns with the modem, set before it starts");
+static struct exynos5_i2c *modem_i2c;
+static DEFINE_MUTEX(modem_i2c_lock);
 
 struct exynos5_i2c_seq {
 	void __iomem *regs;
@@ -1022,6 +1026,60 @@ static void exynos5_i2c_set_turns(struct exynos5_i2c *i2c, bool on)
 					"bus is ours alone");
 }
 
+/*
+ * The modem starts right after this write, so the bus has to be switched
+ * before it returns. Later, reading HSI2C_CONF could disturb the modem.
+ */
+static int exynos5_i2c_set_modem_shares(const char *val,
+					const struct kernel_param *kp)
+{
+	struct exynos5_i2c *i2c;
+	bool on;
+	int ret;
+
+	ret = kstrtobool(val, &on);
+	if (ret)
+		return ret;
+
+	guard(mutex)(&modem_i2c_lock);
+
+	i2c = modem_i2c;
+	if (!i2c) {
+		/* Not probed yet: the first transfer switches */
+		WRITE_ONCE(modem_shares_bus, on);
+		return 0;
+	}
+
+	i2c_lock_bus(&i2c->adap, I2C_LOCK_ROOT_ADAPTER);
+
+	ret = clk_enable(i2c->pclk);
+	if (ret)
+		goto unlock;
+
+	ret = clk_enable(i2c->clk);
+	if (ret)
+		goto err_pclk;
+
+	WRITE_ONCE(modem_shares_bus, on);
+	if (on != i2c->by_turns)
+		exynos5_i2c_set_turns(i2c, on);
+
+	clk_disable(i2c->clk);
+err_pclk:
+	clk_disable(i2c->pclk);
+unlock:
+	i2c_unlock_bus(&i2c->adap, I2C_LOCK_ROOT_ADAPTER);
+
+	return ret;
+}
+
+static const struct kernel_param_ops modem_shares_bus_ops = {
+	.set = exynos5_i2c_set_modem_shares,
+	.get = param_get_bool,
+};
+module_param_cb(modem_shares_bus, &modem_shares_bus_ops, &modem_shares_bus, 0644);
+MODULE_PARM_DESC(modem_shares_bus, "take turns with the modem, set before it starts");
+
 static int exynos5_i2c_xfer(struct i2c_adapter *adap,
 			struct i2c_msg *msgs, int num)
 {
@@ -1174,6 +1232,11 @@ static int exynos5_i2c_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, i2c);
 
+	if (i2c->has_modem) {
+		guard(mutex)(&modem_i2c_lock);
+		modem_i2c = i2c;
+	}
+
 	return 0;
 
  err_clk:
@@ -1187,6 +1250,11 @@ static int exynos5_i2c_probe(struct platform_device *pdev)
 static void exynos5_i2c_remove(struct platform_device *pdev)
 {
 	struct exynos5_i2c *i2c = platform_get_drvdata(pdev);
+
+	scoped_guard(mutex, &modem_i2c_lock) {
+		if (modem_i2c == i2c)
+			modem_i2c = NULL;
+	}
 
 	i2c_del_adapter(&i2c->adap);
 

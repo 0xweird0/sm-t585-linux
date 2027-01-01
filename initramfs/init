@@ -105,8 +105,11 @@ save_pstore() {
 		for f in /sys/fs/pstore/*; do
 			[ -f "$f" ] || continue
 			name=${f##*/}
-			if "$LOG_BUSYBOX" cp "$f" "/cache/pstore-$name" 2>/dev/null; then
+			if "$LOG_BUSYBOX" cp -p "$f" "/cache/pstore-$name" 2>/dev/null; then
 				boot_stamp "pstore saved $name"
+				# Without this an old crash comes back at every start
+				"$LOG_BUSYBOX" sync
+				"$LOG_BUSYBOX" rm -f "$f" 2>/dev/null
 			fi
 		done
 		umount /sys/fs/pstore 2>/dev/null
@@ -323,6 +326,43 @@ show_charging() {
 	boot_stamp "charging screen exit $CHARGER_RC"
 }
 
+# The menu counts in /tmp/bootmenu-alive. Only a menu that hangs is stopped
+menu_watchdog() {
+	last= same=0
+	while [ "$same" -lt 9 ]; do
+		sleep 5
+		kill -0 "$1" 2>/dev/null || return
+		beat=$(cat /tmp/bootmenu-alive 2>/dev/null)
+		if [ "$beat" = "$last" ]; then
+			same=$((same + 1))
+		else
+			same=0 last=$beat
+		fi
+	done
+	boot_stamp "bootmenu hangs, watchdog kill pid=$1"
+	kill -9 "$1" 2>/dev/null
+}
+
+# The same choice as the countdown of the menu
+default_image() {
+	img=""
+	if [ ! -f "$OLD_IMG" ] || [ -n "$(conf_get /mnt/data/linux/bootmenu.conf default)" ]; then
+		img=$(/bin/bootmenu --root /mnt/data/linux --default 2>/dev/null)
+	fi
+	echo "${img:-$OLD_IMG}"
+}
+
+boot_is() {
+	busybox head -c "$(busybox wc -c < "$1")" "$BOOT_DEV" 2>/dev/null | busybox cmp -s - "$1"
+}
+
+write_boot() {
+	busybox dd if="$1" of="$BOOT_DEV" bs=1048576 2>/dev/null || return 1
+	busybox sync
+	echo 3 > /proc/sys/vm/drop_caches
+	boot_is "$1"
+}
+
 power_off() {
 	busybox umount /mnt/data 2>/dev/null
 	sync
@@ -345,7 +385,7 @@ fi
 
 MENU_ACTION=default
 MENU_IMAGE=""
-DEFAULT_IMG=/mnt/data/linux/rootfs.img
+OLD_IMG=/mnt/data/linux/rootfs.img
 ANDROID_BOOT=$(conf_get /mnt/data/linux/bootmenu.conf android_boot)
 [ -z "$ANDROID_BOOT" ] && ANDROID_BOOT=BOOT-android-current.img
 if [ "$DATA_MOUNTED" -eq 1 ]; then
@@ -361,20 +401,11 @@ if [ "$DATA_MOUNTED" -eq 1 ]; then
 			wait_touch || true
 			boot_stamp "bootmenu start"
 			while true; do
-			if [ "$MENU_TIMEOUT" -gt 0 ]; then
-				MENU_WATCHDOG=$((MENU_TIMEOUT + 30))
-			else
-				MENU_WATCHDOG=300
-			fi
-			/bin/bootmenu --root /mnt/data/linux --out /tmp/bootmenu-choice --timeout "$MENU_TIMEOUT" &
+			busybox rm -f /tmp/bootmenu-alive
+			/bin/bootmenu --root /mnt/data/linux --out /tmp/bootmenu-choice \
+				--alive /tmp/bootmenu-alive --timeout "$MENU_TIMEOUT" &
 			MENU_PID=$!
-			(
-				sleep "$MENU_WATCHDOG"
-				if kill -0 "$MENU_PID" 2>/dev/null; then
-					boot_stamp "bootmenu watchdog kill pid=$MENU_PID"
-					kill -9 "$MENU_PID" 2>/dev/null
-				fi
-			) &
+			menu_watchdog "$MENU_PID" &
 			MENU_WATCH_PID=$!
 			wait "$MENU_PID"
 			MENU_RC=$?
@@ -451,16 +482,22 @@ case "$MENU_ACTION" in
 			fi
 			if [ "$MENU_ACTION" = "android" ]; then
 				boot_stamp "android flash start $ANDROID_IMG"
-				busybox dd if="$ANDROID_IMG" of="$BOOT_DEV" bs=1048576 2>/dev/null
-				FLASH_RC=$?
-				busybox sync
-				if [ "$FLASH_RC" -eq 0 ]; then
-					boot_stamp "android flash ok; rebooting"
+				BOOT_OLD=/tmp/boot-old.img
+				if ! busybox dd if="$BOOT_DEV" of="$BOOT_OLD" bs=1048576 2>/dev/null ||
+				   ! boot_is "$BOOT_OLD"; then
+					boot_stamp "android flash: BOOT cannot be saved, not changed"
+					echo "android BOOT could not be read. Nothing was changed" > /tmp/problem
+				elif write_boot "$ANDROID_IMG" || write_boot "$ANDROID_IMG"; then
+					boot_stamp "android flash ok, read back; rebooting"
 					busybox reboot -f 2>/dev/null || echo b > /proc/sysrq-trigger
 					while true; do sleep 1; done
+				elif write_boot "$BOOT_OLD"; then
+					boot_stamp "android flash failed, boot menu put back"
+					echo "android writing failed. The boot menu is back, nothing is broken" > /tmp/problem
+				else
+					boot_stamp "android flash failed, BOOT is damaged"
+					echo "android writing failed. DO NOT RESTART, restore from the PC" > /tmp/problem
 				fi
-				boot_stamp "android flash failed rc=$FLASH_RC"
-				echo "android writing failed. DO NOT RESTART, restore from the PC" > /tmp/problem
 				MENU_ACTION=rescue
 			fi
 		fi
@@ -549,11 +586,12 @@ elif [ "$MENU_ACTION" = "rescue" ]; then
 elif [ "$MENU_ACTION" = "image" ]; then
 	boot_stamp "trying selected $MENU_IMAGE"
 	try_rootfs "$MENU_IMAGE" || true
-	if [ "$MENU_IMAGE" != "$DEFAULT_IMG" ]; then
-		boot_stamp "fallback default $DEFAULT_IMG"
-		try_rootfs "$DEFAULT_IMG" || true
+	if [ "$MENU_IMAGE" != "$OLD_IMG" ]; then
+		boot_stamp "fallback $OLD_IMG"
+		try_rootfs "$OLD_IMG" || true
 	fi
 else
+	DEFAULT_IMG=$(default_image)
 	boot_stamp "trying default $DEFAULT_IMG"
 	try_rootfs "$DEFAULT_IMG" || true
 fi

@@ -105,6 +105,7 @@ struct stmfts_data {
 	bool led_status;
 	bool hover_enabled;
 	bool running;
+	bool powered;
 	bool legacy_protocol;
 };
 
@@ -661,17 +662,12 @@ static struct attribute *stmfts_sysfs_attrs[] = {
 };
 ATTRIBUTE_GROUPS(stmfts_sysfs);
 
-static int stmfts_power_on(struct stmfts_data *sdata)
+static int stmfts_chip_init(struct stmfts_data *sdata, bool *irq_on)
 {
 	int err;
 	int i;
 	u8 reg[8];
 	u8 event[STMFTS_EVENT_SIZE];
-
-	err = regulator_bulk_enable(ARRAY_SIZE(sdata->regulators),
-				    sdata->regulators);
-	if (err)
-		return err;
 
 	msleep(20);
 
@@ -709,6 +705,7 @@ static int stmfts_power_on(struct stmfts_data *sdata)
 		}
 
 		enable_irq(sdata->client->irq);
+		*irq_on = true;
 
 		(void)i2c_smbus_write_byte(sdata->client, STMFTS_SLEEP_IN);
 
@@ -716,6 +713,7 @@ static int stmfts_power_on(struct stmfts_data *sdata)
 	}
 
 	enable_irq(sdata->client->irq);
+	*irq_on = true;
 
 	msleep(50);
 
@@ -748,9 +746,38 @@ static int stmfts_power_on(struct stmfts_data *sdata)
 	return 0;
 }
 
+static int stmfts_power_on(struct stmfts_data *sdata)
+{
+	bool irq_on = false;
+	int err;
+
+	err = regulator_bulk_enable(ARRAY_SIZE(sdata->regulators),
+				    sdata->regulators);
+	if (err)
+		return err;
+
+	err = stmfts_chip_init(sdata, &irq_on);
+	if (err) {
+		if (irq_on)
+			disable_irq(sdata->client->irq);
+		regulator_bulk_disable(ARRAY_SIZE(sdata->regulators),
+				       sdata->regulators);
+		return err;
+	}
+
+	sdata->powered = true;
+
+	return 0;
+}
+
 static void stmfts_power_off(void *data)
 {
 	struct stmfts_data *sdata = data;
+
+	/* A failed resume has already turned everything off */
+	if (!sdata->powered)
+		return;
+	sdata->powered = false;
 
 	disable_irq(sdata->client->irq);
 	regulator_bulk_disable(ARRAY_SIZE(sdata->regulators),

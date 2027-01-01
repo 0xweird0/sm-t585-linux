@@ -224,16 +224,20 @@ static int sm5703_charger_set_charge(struct sm5703_charger *chg, int ua)
 	return ret;
 }
 
-static void sm5703_charger_halt(struct sm5703_charger *chg)
+static int sm5703_charger_halt(struct sm5703_charger *chg)
 {
+	int ret;
+
 	gpiod_set_value_cansleep(chg->enable_gpio, 0);
-	regmap_update_bits(chg->regmap, SM5703_REG_CNTL, SM5703_CNTL_MODE_MASK,
-			   SM5703_CNTL_MODE_CHARGING_OFF);
+	ret = regmap_update_bits(chg->regmap, SM5703_REG_CNTL,
+				 SM5703_CNTL_MODE_MASK,
+				 SM5703_CNTL_MODE_CHARGING_OFF);
 	chg->input_ua = -1;
 	chg->charge_ua = -1;
 	sm5703_charger_set_input(chg, SM5703_MIN_INPUT_UA);
 	sm5703_charger_set_charge(chg, SM5703_MIN_INPUT_UA);
 	chg->charging = false;
+	return ret;
 }
 
 static void sm5703_charger_idle(struct sm5703_charger *chg)
@@ -254,8 +258,11 @@ static int sm5703_otg_code(unsigned int ma)
 	return 3;
 }
 
+/* chg->otg only changes when the chip took it, so the next poll tries again */
 static void sm5703_charger_set_otg(struct sm5703_charger *chg, bool on)
 {
+	int ret;
+
 	if (on) {
 		sm5703_charger_halt(chg);
 		regmap_update_bits(chg->regmap, SM5703_REG_FLEDCNTL6,
@@ -263,15 +270,28 @@ static void sm5703_charger_set_otg(struct sm5703_charger *chg, bool on)
 		regmap_update_bits(chg->regmap, SM5703_REG_OTGCURRENTCNTL,
 				   SM5703_OTGCURRENT_MASK,
 				   sm5703_otg_code(otg_current_ma));
-		regmap_update_bits(chg->regmap, SM5703_REG_CNTL,
-				   SM5703_CNTL_MODE_MASK,
-				   SM5703_CNTL_MODE_USB_OTG);
+		ret = regmap_update_bits(chg->regmap, SM5703_REG_CNTL,
+					 SM5703_CNTL_MODE_MASK,
+					 SM5703_CNTL_MODE_USB_OTG);
+		if (ret) {
+			dev_warn_ratelimited(chg->dev,
+					     "USB host: 5 V output not on: %d\n",
+					     ret);
+			sm5703_charger_halt(chg);
+			return;
+		}
 		dev_info(chg->dev, "USB host: 5 V output on, %u mA limit\n",
 			 otg_current_ma);
 	} else {
 		regmap_update_bits(chg->regmap, SM5703_REG_FLEDCNTL6,
 				   SM5703_FLEDCNTL6_BSTOUT, SM5703_BSTOUT_4P5V);
-		sm5703_charger_halt(chg);
+		ret = sm5703_charger_halt(chg);
+		if (ret) {
+			dev_warn_ratelimited(chg->dev,
+					     "USB host: 5 V output not off: %d\n",
+					     ret);
+			return;
+		}
 		dev_info(chg->dev, "USB host: output off\n");
 	}
 	chg->otg = on;
@@ -290,7 +310,10 @@ static void sm5703_charger_update(struct work_struct *work)
 	ret = regmap_read(chg->regmap, SM5703_REG_STATUS5, &st5);
 	if (ret) {
 		dev_err_once(chg->dev, "cannot read status, charging halted\n");
-		sm5703_charger_halt(chg);
+		if (chg->otg)
+			sm5703_charger_set_otg(chg, false);
+		else
+			sm5703_charger_halt(chg);
 		goto out;
 	}
 	vbus_ok = st5 & SM5703_STATUS5_VBUSOK;
@@ -302,8 +325,10 @@ static void sm5703_charger_update(struct work_struct *work)
 			sm5703_charger_set_otg(chg, true);
 		if (chg->otg) {
 			delay = SM5703_POLL_OTG_MS;
-			if (regmap_read(chg->regmap, SM5703_REG_STATUS1, &st1) ||
-			    (st1 & SM5703_STATUS1_OTGFAIL)) {
+			if (chg->otg_failed) {
+				sm5703_charger_set_otg(chg, false);
+			} else if (regmap_read(chg->regmap, SM5703_REG_STATUS1, &st1) ||
+				   (st1 & SM5703_STATUS1_OTGFAIL)) {
 				dev_err(chg->dev,
 					"USB host overcurrent, output off\n");
 				sm5703_charger_set_otg(chg, false);
@@ -316,8 +341,13 @@ static void sm5703_charger_update(struct work_struct *work)
 		}
 		goto out;
 	}
-	if (chg->otg)
+	if (chg->otg) {
 		sm5703_charger_set_otg(chg, false);
+		if (chg->otg) {
+			delay = SM5703_POLL_OTG_MS;
+			goto out;
+		}
+	}
 	chg->otg_failed = false;
 
 	if (!vbus_ok || vbus_bad) {
@@ -363,6 +393,8 @@ static void sm5703_charger_update(struct work_struct *work)
 						     "battery temperature unreadable, limiting current\n");
 			in_ua = min(in_ua, SM5703_NOTEMP_INPUT_UA);
 			cap = SM5703_NOTEMP_CHARGE_UA;
+			if (chg->temp_cool && chg->temp < SM5703_T_COLD)
+				cap = SM5703_COLD_CHARGE_UA;
 		} else {
 			chg->temp = t;
 			chg->temp_valid = true;
@@ -391,7 +423,8 @@ static void sm5703_charger_update(struct work_struct *work)
 		}
 		charge_ua = min(charge_ua, cap);
 
-		want_low_float = chg->temp_valid && chg->temp_hot;
+		/* Without a new reading the last limits stay */
+		want_low_float = chg->temp_hot;
 		if (want_low_float != chg->float_low &&
 		    !regmap_write(chg->regmap, SM5703_REG_CHGCNTL3,
 				  ((want_low_float ? SM5703_HOT_FLOAT_MV :
@@ -399,10 +432,12 @@ static void sm5703_charger_update(struct work_struct *work)
 			chg->float_low = want_low_float;
 	}
 
-	if (chg->temp_valid && chg->temp_halt) {
+	if (chg->temp_halt) {
 		dev_warn_ratelimited(chg->dev,
-				     "battery at %d.%d C, charging paused\n",
-				     chg->temp / 10, abs(chg->temp % 10));
+				     "battery %s %s%d.%d C, charging paused\n",
+				     chg->temp_valid ? "at" : "was last at",
+				     chg->temp < 0 ? "-" : "",
+				     abs(chg->temp) / 10, abs(chg->temp) % 10);
 		sm5703_charger_idle(chg);
 		if (chg->online) {
 			chg->online = false;
@@ -666,6 +701,7 @@ static void sm5703_charger_remove(struct i2c_client *client)
 {
 	struct sm5703_charger *chg = i2c_get_clientdata(client);
 
+	devm_extcon_unregister_notifier_all(chg->dev, chg->extcon, &chg->nb);
 	cancel_delayed_work_sync(&chg->work);
 	mutex_lock(&chg->lock);
 	if (chg->otg)

@@ -72,6 +72,7 @@ static char default_name[128];
 static char android_boot_name[128] = "BOOT-android-current.img";
 static char root_dir[PATH_LEN] = "/mnt/data/linux";
 static char out_path[PATH_LEN] = "/tmp/bootmenu-choice";
+static int alive_fd = -1;
 static int input_fds[16];
 static int ninputs, max_input_fd = -1;
 static char logo_word[128] = "0xWeird0";
@@ -717,16 +718,34 @@ static int handle_event(const struct input_event *ev)
 	return -1;
 }
 
+/* The init script stops the menu when this number stays the same */
+static void still_alive(void)
+{
+	static long long last;
+	long long now = now_ms() / 1000;
+	char buf[24];
+	int n;
+
+	if (alive_fd < 0 || now == last)
+		return;
+	last = now;
+	n = snprintf(buf, sizeof(buf), "%012lld\n", now);
+	if (pwrite(alive_fd, buf, n, 0) != n)
+		log_msg("alive: write failed errno=%d", errno);
+}
+
 static void usage(const char *argv0)
 {
 	fprintf(stderr,
-		"usage: %s [--root DIR] [--out FILE] [--timeout SECONDS] [--list]\n", argv0);
+		"usage: %s [--root DIR] [--out FILE] [--alive FILE] [--timeout SECONDS] [--list | --default]\n",
+		argv0);
 }
 
 int main(int argc, char **argv)
 {
 	int arg_timeout = -1;
 	int list_only = 0;
+	int default_only = 0;
 	int rc = 2;
 	long long last;
 
@@ -739,6 +758,10 @@ int main(int argc, char **argv)
 			arg_timeout = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--list"))
 			list_only = 1;
+		else if (!strcmp(argv[i], "--default"))
+			default_only = 1;
+		else if (!strcmp(argv[i], "--alive") && i + 1 < argc)
+			alive_fd = open(argv[++i], O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
 		else if (!strcmp(argv[i], "--help")) {
 			usage(argv[0]);
 			return 0;
@@ -774,6 +797,11 @@ int main(int argc, char **argv)
 			printf("%s\t%s\n", images[i].path, images[i].label);
 		return 0;
 	}
+	if (default_only) {
+		if (nimages)
+			puts(images[find_default()].path);
+		return 0;
+	}
 	if (!menu_enabled) {
 		log_msg("menu disabled by config");
 		return 2;
@@ -804,6 +832,7 @@ int main(int argc, char **argv)
 		fd_set set;
 		int n;
 
+		still_alive();
 		FD_ZERO(&set);
 		for (int i = 0; i < ninputs; i++)
 			FD_SET(input_fds[i], &set);
