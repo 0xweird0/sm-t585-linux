@@ -1107,6 +1107,20 @@ static void read_status(void)
 	soil((struct rect){ win[TERM].x, win[TERM].y, win[TERM].w, BAR_H });
 }
 
+static void read_theme(void)
+{
+	FILE *f = fopen("/mnt/data/linux/bootmenu.conf", "r");
+	char line[256];
+
+	while (f && fgets(line, sizeof(line), f))
+		if (!strncmp(line, "theme=", 6)) {
+			line[6 + strcspn(line + 6, " \t\r\n")] = 0;
+			ui_theme(line + 6);
+		}
+	if (f)
+		fclose(f);
+}
+
 int main(int argc, char **argv)
 {
 	struct pollfd fds[MAX_INPUTS + 1];
@@ -1135,6 +1149,7 @@ int main(int argc, char **argv)
 		fingers[i].id = -1;
 	win[KEYS] = (struct rect){ 30, H - 716, W - 60, 680 };
 	win[TERM] = (struct rect){ 30, 40, W - 60, win[KEYS].y - 24 - 40 };
+	read_theme();
 	if (ui_backdrop())
 		return 2;
 	term_reset();

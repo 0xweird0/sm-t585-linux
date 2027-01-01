@@ -63,6 +63,10 @@ In the boot menu tap **Install a distro** and answer with the touch keyboard.
 | Size | A limit from 4 to 20 GB. The space is only used when it is filled |
 | Swap | **zram** is best: compressed in the RAM, fast, and it does not wear the storage. A file on the storage or no swap is possible too. The size is filled in for you |
 | Patched Mesa | The graphics driver with fixes for this GPU, from [mesa-t830-fix](https://github.com/0xweird0/mesa-t830-fix). Without it Firefox can show no text and black boxes. You can turn it off later |
+| Language | 21 languages. If a distro does not have yours, it stays English |
+| Keyboard | The layout. Two with a comma, like `us,ara`: Alt+Shift changes |
+| Tablet name | Its name in the network |
+| More packages | Type a word, like `video player`. It searches all packages of the distro. Then type the numbers you want: `1 3-4`. Or a package name |
 
 Keep the charger in. It can take an hour or more. Then the new system is in the boot menu.
 

@@ -91,11 +91,13 @@ drivers, shows the menu, and starts the Linux you choose.
 
 | In the menu | What it does |
 |---|---|
-| Your distros | Each Linux is one file in the tablet's storage |
-| **Install a distro** | Downloads and installs one: distro, desktop, Wi-Fi, swap, patched Mesa |
+| Your distros | Each Linux is one file in the tablet's storage. A tap starts it |
+| **Hold a distro** | Its options: start without modem, check and fix, reinstall drivers, rename, make default, delete |
+| **Install a distro** | Downloads and installs one: distro, desktop, language, keyboard, and any package you search for |
 | **Flash Android boot** | Goes back to Android |
 | **Rescue shell** | A terminal with a touch keyboard, also from a PC over USB |
 | **Charging look** | Chooses the charging animation |
+| **Menu look** | Six colors, snow on or off, or your own picture |
 
 If something does not start, the rescue shell opens and says what is wrong and what to do.
 

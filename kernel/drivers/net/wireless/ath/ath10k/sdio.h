@@ -101,7 +101,7 @@ enum sdio_mbox_state {
 #define ATH10K_CIS_RTC_STATE_ADDR		0x1138
 #define ATH10K_CIS_RTC_STATE_ON			0x01
 #define ATH10K_CIS_XTAL_SETTLE_DURATION_IN_US	1500
-#define ATH10K_CIS_READ_RETRY			10
+#define ATH10K_CIS_READ_RETRY			40
 #define ATH10K_MIN_SLEEP_INACTIVITY_TIME_MS	50
 
 /* TODO: remove this and use skb->cb instead, much cleaner approach */

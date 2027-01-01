@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (C) 2026 0xweird0
+# https://github.com/0xweird0/sm-t585-linux
+# The name in the boot menu is in IMAGE.meta. The file keeps its name.
+
+IMG=$(cat "${RENAME:-/tmp/rename}") || exit 1
+META=$IMG.meta
+[ -f "$IMG" ] || { echo "$IMG is not there."; exit 1; }
+old=$(sed -n 's/^\(label\|name\)=//p' "$META" 2>/dev/null | tail -n 1)
+f=${IMG##*/}
+printf '\033[2J\033[H\n\033[7m Rename \033[0m\n\nName now: %s\n' "${old:-${f%.img}}"
+while :; do
+	printf '\nNew name, up to 30 letters. Enter = no change: '
+	read -r new || exit 1
+	[ -n "$new" ] || break
+	case $new in *[!A-Za-z0-9\ ._+-]*) echo "Only letters, digits, space and . _ + -"; continue ;; esac
+	[ ${#new} -le 30 ] || { echo "Too long."; continue; }
+	if { grep -v '^\(label\|name\)=' "$META" 2>/dev/null; echo "label=$new"; } > "$META.new" &&
+		sync && mv "$META.new" "$META"; then echo "The name is $new now."
+	else rm -f "$META.new"; echo "It could not be saved."; fi
+	break
+done
+echo "The tablet restarts to the boot menu."
+sync; sleep 2
+[ -n "$RENAME" ] || busybox reboot -f

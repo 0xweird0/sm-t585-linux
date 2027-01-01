@@ -13,7 +13,7 @@ IMG=$T/new.img
 KREL=$(uname -r)
 MAX_GB=20
 NEED_GB=4
-STEPS="check net helper image base ours packages desktop mesa swap user modem finish"
+STEPS="check net helper image base ours packages desktop mesa swap user modem extra finish"
 MESA_URL=https://github.com/0xweird0/mesa-t830-fix/releases/latest/download
 P=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -184,6 +184,230 @@ ask_file() {
 	case $a in '' | *[!A-Za-z0-9-]*) echo "Not possible."; sleep 1 ;; *) FILE=$a ;; esac
 }
 
+ask_host() {
+	printf '\nName of the tablet in the network (small letters, digits, -): '; read -r a || exit 1
+	case $a in
+	'' | -* | *- | *[!a-z0-9-]*) echo "Not possible."; sleep 1 ;;
+	*) if [ ${#a} -le 63 ]; then HOST=$a; else echo "Too long."; sleep 1; fi ;;
+	esac
+}
+
+language_name() { n=$(field languages.txt 2 "$LOCALE"); echo "${n:-$LOCALE}"; }
+
+# Asks for a line of languages.txt or an own answer, in REPLY_ID
+ask_line() {
+	printf '\033[2J\033[H'
+	say "$1"; echo
+	awk -F'|' -v f="$2" '!/^#/ && NF > 2 {
+		for (i = 1; i <= NF; i++) { sub(/^[ \t]+/, "", $i); sub(/[ \t]+$/, "", $i) }
+		printf "  %2d  %-22s %s\n", ++n, $2, $f }' "$I/languages.txt"
+	printf '\n%s\nNumber: ' "$3"; read -r a || exit 1
+	case $a in
+	'') return 1 ;;
+	*[!0-9]*) REPLY_ID=$a ;;
+	*) REPLY_ID=$(awk -F'|' -v f="$2" -v w="$a" '!/^#/ && NF > 2 && ++n == w + 0 {
+		gsub(/[ \t]/, "", $f); print $f }' "$I/languages.txt") ;;
+	esac
+	[ -n "$REPLY_ID" ]
+}
+
+ask_language() {
+	ask_line "Which language?" 1 "Another one: type it, like fi_FI." || return
+	case $REPLY_ID in
+	[a-z][a-z]_[A-Z][A-Z]) ;;
+	*) echo "Not possible."; sleep 1; return ;;
+	esac
+	LOCALE=$REPLY_ID
+	k=$(field languages.txt 3 "$LOCALE"); KEYS=${k:-us}
+}
+
+ask_keys() {
+	ask_line "Which keyboard?" 3 "Another one: type it, like us,fi." || return
+	case $REPLY_ID in
+	*[!a-z,]* | ,* | *, | *,,*) echo "Not possible."; sleep 1 ;;
+	*) KEYS=$REPLY_ID ;;
+	esac
+}
+
+# Each line of the list: name, MB, what it is. The package manager checks the
+# signatures later, this list is only for the search.
+read_list() {
+	case $(link 6) in
+	apt) awk '
+		function out() { if (n != "") printf "%s\t%d\t%s\n", n, (s + 1023) / 1024, d; n = s = d = "" }
+		/^Package: /        { out(); n = $2 }
+		/^Installed-Size: / { s = $2 }
+		/^Description: /    { d = substr($0, 14) }
+		END { out() }' "$1" ;;
+	apk) tar xOf "$1" APKINDEX | awk '
+		function out() { if (n != "") printf "%s\t%d\t%s\n", n, (s + 1048575) / 1048576, d; n = s = d = "" }
+		/^P:/ { n = substr($0, 3) }
+		/^I:/ { s = substr($0, 3) }
+		/^T:/ { d = substr($0, 3) }
+		/^$/  { out() }
+		END { out() }' ;;
+	pacman) tar xOf "$1" | awk '
+		function out() { if (n != "") printf "%s\t%d\t%s\n", n, (s + 1048575) / 1048576, d; n = s = d = "" }
+		/^%[A-Z0-9]+%$/ { k = $0; next }
+		$0 == "" { next }
+		k == "%NAME%"  { out(); n = $0 }
+		k == "%DESC%"  { d = $0 }
+		k == "%ISIZE%" { s = $0 }
+		END { out() }' ;;
+	dnf) awk '
+		function out() { if (n != "") printf "%s\t%d\t%s\n", n, (s + 1048575) / 1048576, d; n = s = d = "" }
+		/<package type/ { out() }
+		/^ *<name>/     { gsub(/^ *<name>|<\/name>.*/, ""); n = $0 }
+		/^ *<summary>/  { gsub(/^ *<summary>|<\/summary>.*/, ""); gsub(/&amp;/, "\\&"); d = $0 }
+		/^ *<size /     { sub(/.* installed="/, ""); sub(/".*/, ""); s = $0 }
+		END { out() }' "$1" ;;
+	esac
+}
+
+# The address of Arch sends you to any mirror, and some do not answer
+ARCH_MIRRORS="hu.mirror.archlinuxarm.org dk.mirror.archlinuxarm.org fl.us.mirror.archlinuxarm.org"
+
+# wget -T counts only silence, so a slow download goes on
+get_file() {
+	for host in "" $ARCH_MIRRORS; do
+		u=$1
+		case $1 in
+		http://mirror.archlinuxarm.org/*) [ -z "$host" ] || u=http://$host/${1#http://*/} ;;
+		esac
+		[ "$host" = "" ] || echo "No answer. Trying again: $(echo "$u" | cut -d/ -f3)"
+		rm -f "$2"
+		wget -T 15 -O "$2" "$u" && return 0
+	done
+	rm -f "$2"
+	return 1
+}
+
+fetch_list() {
+	LIST=$T/packages.$DISTRO
+	[ ! -s "$LIST" ] || return 0
+	mkdir -p "$T"
+	if ! online; then
+		( step_net ) || return 1
+		WIFI_NEW=
+	fi
+	printf '\nDownloading the package list of %s ...\n' "$(name_of distro "$DISTRO")"
+	rm -f "$LIST.new"
+	urls=$(link 7)
+	if [ "$(link 6)" = dnf ]; then
+		get_file "$urls/repodata/repomd.xml" "$T/list.packed" || return 1
+		x=$(sed -n 's/.*href="\([^"]*primary\.xml\.[a-z]*\)".*/\1/p' "$T/list.packed" | head -n 1)
+		[ -n "$x" ] || return 1
+		urls=$urls/$x
+	fi
+	for u in $urls; do
+		get_file "$u" "$T/list.packed" || return 1
+		echo "Reading it ..."
+		case $u in
+		*.zst) command -v zstd >/dev/null || return 2; zstd -dcq "$T/list.packed" > "$T/list" || return 1 ;;
+		*) gunzip -c < "$T/list.packed" > "$T/list" || return 1 ;;
+		esac
+		read_list "$T/list" | tr -d '\000-\010\013-\037\177' >> "$LIST.new"
+	done
+	rm -f "$T/list" "$T/list.packed"
+	[ -s "$LIST.new" ] && mv "$LIST.new" "$LIST"
+}
+
+# Best first: the same name, the start of a name, in a name, in the description
+search_list() {
+	awk -F'\t' -v q="$1" '
+	BEGIN { n = split(q, w, " ") }
+	{
+		name = tolower($1); all = name " " tolower($3)
+		for (i = 1; i <= n; i++) if (!index(all, w[i])) next
+		r = name == q ? 0 : index(name, w[1]) == 1 ? 2 : index(name, w[1]) ? 3 : 4
+		if (name ~ /-(dev|devel|doc|docs|dbg|debug|data|common|lang|openrc|pyc)$/ ||
+		    name ~ /-(l10n|i18n|lang|langpack|locale|help)-/ ||
+		    (name ~ /^lib/ && name !~ /^libreoffice/ && index(q, "lib") != 1)) r += 4
+		printf "%d\t%03d\t%s\n", r, length(name), $0
+	}' "$LIST" | sort -t "$TAB" -k1,1n -k2,2n -k3,3 | cut -f3- | awk -F'\t' '!seen[$1]++'
+}
+
+is_chosen() { case " $EXTRA " in *" $1 "*) return 0 ;; esac; return 1; }
+take_out() { e=; for x in $EXTRA; do [ "$x" = "$1" ] || e="$e $x"; done; EXTRA=${e# }; }
+extra_mb() {
+	[ -s "$T/packages.$DISTRO" ] || { echo "?"; return; }
+	awk -F'\t' -v l=" $EXTRA " 'index(l, " " $1 " ") && !s[$1]++ { m += $2 } END { print m + 0 }' "$T/packages.$DISTRO"
+}
+
+pick_packages() {
+	from=1; total=$(wc -l < "$T/found")
+	while :; do
+		printf '\033[2J\033[H'
+		say "$(link 6): $1"; echo
+		sed -n "$from,$((from + 8))p" "$T/found" | while IFS=$TAB read -r p m d; do
+			c=; ! is_chosen "$p" || c="  [chosen]"
+			printf '%3d %-32.44s%5d MB%s\n      %.56s\n' "$from" "$p" "$m" "$c" "$d"
+			from=$((from + 1))
+		done
+		echo
+		[ "$total" -le 9 ] || echo "$total found. m = more"
+		printf '==> Packages to install (eg: 1 2 3, 1-3), Enter = back\n==> '
+		read -r a || exit 1
+		case $a in
+		'') return ;;
+		m) from=$((from + 9)); [ "$from" -le "$total" ] || from=1; continue ;;
+		esac
+		bad=; new=
+		for x in $(echo "$a" | tr ',' ' ' | tr -cd '0-9a-zA-Z -'); do
+			lo=${x%%-*}; hi=${x##*-}
+			case $lo$hi in *[!0-9]*) bad=1; break ;; esac
+			[ -n "$lo" ] && [ -n "$hi" ] && [ ${#lo} -le 5 ] && [ ${#hi} -le 5 ] &&
+				[ "$lo" -ge 1 ] && [ "$lo" -le "$hi" ] && [ "$hi" -le "$total" ] &&
+				[ $((hi - lo)) -lt 30 ] || { bad=1; break; }
+			new="$new $(sed -n "$lo,${hi}p" "$T/found" | cut -f1 | tr '\n' ' ')"
+		done
+		[ -z "$bad" ] || { echo "From 1 to $total, please."; sleep 1; continue; }
+		for x in $new; do
+			case $x in [!A-Za-z0-9]* | *[!A-Za-z0-9+._-]*) continue ;; esac
+			is_chosen "$x" || EXTRA="${EXTRA:+$EXTRA }$x"
+		done
+		return
+	done
+}
+
+ask_extra() {
+	search=yes
+	fetch_list || { [ $? = 2 ] && search=no || {
+		echo "The package list could not be downloaded. Check the Wi-Fi, then try again."; sleep 3; return; }; }
+	while :; do
+		printf '\033[2J\033[H'
+		say "More packages"; echo
+		if [ $search = yes ]; then
+			echo ":: Search everything in $(name_of distro "$DISTRO") ($(link 6))"
+			echo "   Examples: firefox   video   office   editor"
+		else
+			echo ":: $(name_of distro "$DISTRO") cannot be searched here."
+			echo "   Type the exact name of a package."
+		fi
+		echo
+		if [ -n "$EXTRA" ]; then
+			echo ":: Chosen: $(echo $EXTRA | wc -w), about $(extra_mb) MB, and what they need"
+			echo; echo "$EXTRA" | fold -s -w 56 | sed 's/^/   /'
+		else
+			echo ":: Chosen: nothing yet"
+		fi
+		printf '\n   -name   takes one out again\n   Enter   done\n\n==> Search: '
+		read -r a || exit 1
+		a=$(printf '%s' "$a" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9 +._-' | sed 's/^ *//; s/ *$//')
+		case $a in
+		'') return ;;
+		-*) take_out "${a#-}"; continue ;;
+		esac
+		if [ $search = no ]; then
+			case $a in *' '*) ;; *) is_chosen "$a" || EXTRA="${EXTRA:+$EXTRA }$a" ;; esac
+			continue
+		fi
+		search_list "$a" > "$T/found"
+		if [ -s "$T/found" ]; then pick_packages "$a"
+		else echo "Nothing found for: $a"; sleep 1; fi
+	done
+}
+
 ram_mb() { awk '/^MemTotal/ { print int($2 / 1024) }' /proc/meminfo; }
 
 swap_name() {
@@ -246,6 +470,7 @@ free_gb() { df -k "$L" | awk 'END { print int($(NF - 2) / 1048576) }'; }
 ask_all() {
 	DISTRO=; DESK=; LOGIN=; SIZE=8; USER_NAME=; HASH=; ZONE=UTC; FILE=; SSH=no; MODEM=yes; WIFI_NEW=
 	SWAP=zram; SWAP_MB=$(($(ram_mb) * 5 / 4)); MESA=no
+	LOCALE=en_US; KEYS=us; HOST=; EXTRA=
 	choose "Which distro?" distro; DISTRO=$REPLY_ID; FILE=$DISTRO
 	choose "Which desktop?" desktop; DESK=$REPLY_ID; LOGIN=$(best_login)
 	[ "$DESK" = none ] && SSH=yes
@@ -270,13 +495,18 @@ ask_all() {
   10  SIM and modem   $MODEM
   11  Swap            $(swap_name)
   12  Patched Mesa    $MESA
+  13  Language        $(language_name)
+  14  Keyboard        $KEYS
+  15  Tablet name     ${HOST:-$(host_from_file)}
+  16  More packages   $(extra_name)
 
    i  Install         q  Leave, nothing is changed
 
 EOF
 		printf 'Number or letter: '; read -r a || exit 1
 		case $a in
-		1) choose "Which distro?" distro; DISTRO=$REPLY_ID; FILE=$DISTRO
+		1) old=$DISTRO; choose "Which distro?" distro; DISTRO=$REPLY_ID; FILE=$DISTRO
+		   [ "$old" = "$DISTRO" ] || EXTRA=
 		   offered "$DESK" || { choose "Which desktop?" desktop; DESK=$REPLY_ID; }
 		   LOGIN=$(best_login) ;;
 		2) choose "Which desktop?" desktop; DESK=$REPLY_ID; LOGIN=$(best_login) ;;
@@ -290,6 +520,11 @@ EOF
 		10) [ "$MODEM" = yes ] && MODEM=no || MODEM=yes ;;
 		11) ask_swap ;;
 		12) ask_mesa ;;
+		13) ask_language ;;
+		14) ask_keys ;;
+		15) ask_host ;;
+		16) [ -n "$(conf_get wifiname)" ] || online || ask_wifi
+		    ask_extra ;;
 		q) exit 0 ;;
 		i)
 			[ -n "$USER_NAME" ] && [ -n "$HASH" ] || { ask_user; continue; }
@@ -300,9 +535,16 @@ EOF
 	done
 }
 
+host_from_file() { echo "$FILE" | tr 'A-Z' 'a-z' | sed 's/^-*//; s/-*$//; s/^$/t585/'; }
+extra_name() {
+	set -- $EXTRA
+	case $# in 0) echo none ;; 1 | 2) echo "$*" ;; *) echo "$# packages, about $(extra_mb) MB" ;; esac
+}
+
 save_answers() {
 	( umask 077
-	  for v in DISTRO DESK LOGIN SIZE USER_NAME HASH ZONE FILE SSH MODEM SWAP SWAP_MB MESA; do
+	  for v in DISTRO DESK LOGIN SIZE USER_NAME HASH ZONE FILE SSH MODEM SWAP SWAP_MB MESA \
+		LOCALE KEYS HOST EXTRA; do
 		eval "printf \"%s='%s'\\n\" $v \"\$$v\""
 	  done > "$T/answers" )
 }
@@ -539,6 +781,10 @@ pm_update() {
 		sed -i 's/^CheckSpace/#CheckSpace/; s/^#DisableSandbox *$/DisableSandbox/' "$R/etc/pacman.conf"
 		grep -q '^DisableSandbox *$' "$R/etc/pacman.conf" ||
 			sed -i 's/^\[options\]/&\nDisableSandbox/' "$R/etc/pacman.conf"
+		for host in $ARCH_MIRRORS; do
+			grep -q "$host" "$R/etc/pacman.d/mirrorlist" ||
+				echo "Server = http://$host/\$arch/\$repo" >> "$R/etc/pacman.d/mirrorlist"
+		done
 		inside pacman-key --init && inside pacman-key --populate archlinuxarm || return
 		! inside pacman -Q linux-aarch64 >/dev/null 2>&1 ||
 			inside pacman -Rns --noconfirm linux-aarch64 || return
@@ -730,13 +976,15 @@ step_user() {
 	echo '%wheel ALL=(ALL:ALL) ALL' > "$R/etc/sudoers.d/10-wheel"
 	chmod 440 "$R/etc/sudoers.d/10-wheel"
 
-	echo "$FILE" > "$R/etc/hostname"
-	printf '127.0.0.1\tlocalhost %s\n::1\tlocalhost\n' "$FILE" > "$R/etc/hosts"
+	[ -n "$HOST" ] || HOST=$(host_from_file)
+	echo "$HOST" > "$R/etc/hostname"
+	printf '127.0.0.1\tlocalhost %s\n::1\tlocalhost\n' "$HOST" > "$R/etc/hosts"
 	echo "# The boot menu mounts the root file system." > "$R/etc/fstab"
 	[ -e "$R/usr/share/zoneinfo/$ZONE" ] || { echo "No time zone $ZONE, using UTC."; ZONE=UTC; }
 	ln -sf "/usr/share/zoneinfo/$ZONE" "$R/etc/localtime"
 	echo "$ZONE" > "$R/etc/timezone"
-	[ -e "$R/etc/locale.conf" ] || echo LANG=C.UTF-8 > "$R/etc/locale.conf"
+	set_language
+	set_keys
 	[ ! -e "$R/etc/selinux/config" ] || sed -i 's/^SELINUX=.*/SELINUX=disabled/' "$R/etc/selinux/config"
 	inside depmod "$KREL"
 
@@ -801,6 +1049,83 @@ desktop_keyboard() {
 		done
 		echo "WARNING: no touch keyboard was installed." ;;
 	esac
+}
+
+# A language that cannot be made is no reason to stop: then it stays English.
+set_language() {
+	lang=${LOCALE%_*} font=
+	[ "$(field languages.txt 4 "$LOCALE")" != cjk ] || font=cjk
+	case $(link 6) in
+	apt | pacman)
+		touch "$R/etc/locale.gen"
+		sed -i "s/^# *\($LOCALE\.UTF-8 UTF-8\)/\1/" "$R/etc/locale.gen"
+		grep -q "^$LOCALE\.UTF-8 " "$R/etc/locale.gen" || echo "$LOCALE.UTF-8 UTF-8" >> "$R/etc/locale.gen"
+		inside locale-gen || true
+		if [ "$DISTRO" = ubuntu ] && [ "$lang" != en ]; then
+			[ "$LOCALE" != zh_CN ] || lang=zh-hans
+			pm_install "language-pack-$lang" "language-pack-gnome-$lang" || true
+		fi
+		[ -z "$font" ] || { [ "$(link 6)" = apt ] && font=fonts-noto-cjk || font=noto-fonts-cjk; } ;;
+	dnf)
+		pm_install "glibc-langpack-$lang" "langpacks-$lang" || pm_install "glibc-langpack-$lang" || true
+		[ -z "$font" ] || font=google-noto-sans-cjk-fonts ;;
+	apk)
+		[ "$lang" = en ] || pm_install musl-locales lang || true
+		[ -z "$font" ] || font=font-noto-cjk ;;
+	esac
+	[ -z "$font" ] || pm_install "$font" || echo "WARNING: $font was not installed, some letters may be missing."
+	l=$LOCALE.UTF-8
+	if [ "$DISTRO" != alpine ] && ! inside locale -a | grep -qi "^$LOCALE\.utf-*8\$"; then
+		echo "WARNING: no language $LOCALE in $(link 2). It stays English."
+		l=C.UTF-8
+	fi
+	echo "LANG=$l" > "$R/etc/locale.conf"
+	[ "$(link 6)" != apt ] || { mkdir -p "$R/etc/default"; echo "LANG=$l" > "$R/etc/default/locale"; }
+	[ "$DISTRO" != alpine ] || echo "export LANG=$l" > "$R/etc/profile.d/t585-language.sh"
+	echo "Language: $l"
+}
+
+set_keys() {
+	change=; case $KEYS in *,*) change=grp:alt_shift_toggle ;; esac
+	mkdir -p "$R/etc/X11/xorg.conf.d" "$R/etc/default" "$R/etc/xdg"
+	cat > "$R/etc/X11/xorg.conf.d/00-keyboard.conf" <<-EOF
+	Section "InputClass"
+	        Identifier "system-keyboard"
+	        MatchIsKeyboard "on"
+	        Option "XkbLayout" "$KEYS"
+	        Option "XkbOptions" "$change"
+	EndSection
+	EOF
+	[ "$(link 6)" != apt ] || printf 'XKBMODEL="pc105"\nXKBLAYOUT="%s"\nXKBVARIANT=""\nXKBOPTIONS="%s"\nBACKSPACE="guess"\n' \
+		"$KEYS" "$change" > "$R/etc/default/keyboard"
+	case $DESK in
+	plasma | plamo)
+		printf '[Layout]\nLayoutList=%s\nOptions=%s\nResetOldOptions=true\nUse=true\n' "$KEYS" "$change" \
+			> "$R/etc/xdg/kxkbrc" ;;
+	esac
+	# GNOME and Phosh, also for their touch keyboards
+	s=$R/usr/share/glib-2.0/schemas
+	[ -e "$s/org.gnome.desktop.input-sources.gschema.xml" ] ||
+		[ -e "$s/org.gnome.desktop.enums.xml" ] || return 0
+	printf "[org.gnome.desktop.input-sources]\nsources=[%s]\n" \
+		"$(echo "$KEYS" | sed "s/\([a-z][a-z]*\)/('xkb','\1')/g")" > "$s/91_t585-keyboard.gschema.override"
+	inside glib-compile-schemas /usr/share/glib-2.0/schemas ||
+		echo "WARNING: the keyboard layout was not set for GNOME and Phosh."
+}
+
+# The system is complete without these, so a bad one does not stop the installation.
+step_extra() {
+	rm -f "$T/extra.failed"
+	[ -n "$EXTRA" ] || { echo "None chosen."; return; }
+	no_services
+	pm_install $EXTRA && return
+	echo "Not all together. Trying one after the other."
+	for x in $EXTRA; do
+		pm_install "$x" && continue
+		echo "$x" >> "$T/extra.failed"
+		[ "$(link 6)" != apt ] || { inside dpkg --configure -a; inside apt-get -y -f install; } || true
+	done
+	[ ! -s "$T/extra.failed" ] || echo "WARNING: not installed: $(tr '\n' ' ' < "$T/extra.failed")"
 }
 
 step_modem() {
@@ -883,7 +1208,7 @@ title() {
 	packages) echo "Updates and basic programs" ;;
 	desktop) echo "$(name_of desktop "$DESK")" ;; mesa) echo "Patched Mesa" ;;
 	swap) echo "Swap" ;; user) echo "User and settings" ;;
-	modem) echo "SIM and modem" ;; finish) echo "Check and finish" ;;
+	modem) echo "SIM and modem" ;; extra) echo "More packages" ;; finish) echo "Check and finish" ;;
 	esac
 }
 
@@ -892,13 +1217,15 @@ clean() {
 	! mounted "$T/efs" || umount "$T/efs" || die "EFS is still mounted."
 	! mounted "$T/android" || umount "$T/android" || die "Android's system is still mounted."
 	rm -rf "$H"
-	rm -f "$IMG" "$T/formatted" "$T/answers" "$T/done" "$T/rc" "$T/helper.tar.gz"
+	rm -f "$IMG" "$T/formatted" "$T/answers" "$T/done" "$T/rc" "$T/helper.tar.gz" \
+		"$T"/packages.* "$T/list" "$T/list.packed" "$T/found" "$T/extra.failed"
 }
 
 [ "$(id -u)" = 0 ] || [ -n "$T585_TEST" ] || die "Run it as root."
 case $1 in
 continue | enter)
 	[ -s "$T/answers" ] || die "There is nothing to continue."
+	LOCALE=en_US; KEYS=us; HOST=; EXTRA=
 	. "$T/answers"; WIFI_NEW=
 	online || WIFI_NEW=1
 	mount_all
@@ -928,7 +1255,9 @@ esac
 
 run_steps
 [ $? -eq 0 ] || exit 1
+failed=$(tr '\n' ' ' < "$T/extra.failed" 2>/dev/null)
 clean
 say "$(name_of distro "$DISTRO") is ready"
 echo
 echo "It is in the boot menu as $FILE. Restart: reboot"
+[ -z "$failed" ] || echo "These packages could not be installed: $failed"

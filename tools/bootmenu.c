@@ -28,15 +28,20 @@
 #include "ui/ui.h"
 
 #define MAX_IMAGES 8
-#define MAX_ENTRIES (MAX_IMAGES + 6)
+#define MAX_ENTRIES (MAX_IMAGES + 7)
 #define PATH_LEN 512
 #define LABEL_LEN 96
 #define SNOW_MS 50
+#define HOLD_MS 700
+#define MAX_ROWS 10
+#define MAX_LINES 9
+#define LOW_MB 150
 
 enum entry_type {
 	ENTRY_IMAGE,
 	ENTRY_ANDROID,
 	ENTRY_THEME,
+	ENTRY_LOOK,
 	ENTRY_INSTALL,
 	ENTRY_RESCUE,
 	ENTRY_RECOVERY,
@@ -50,6 +55,9 @@ struct image {
 	char version[32];
 	int is_default;
 	int enabled;
+	int broken;
+	int errors;
+	long long used, size, room;
 	dev_t dev;
 	ino_t ino;
 };
@@ -85,7 +93,20 @@ static struct rect win;
 static int row_h = 76;
 static struct rect dirty;
 static int countdown_active;
-static int confirm_android, confirm_pick;
+static enum { P_MAIN, P_ANDROID, P_DISTRO, P_INFO, P_DELETE, P_SURE, P_LOOK, P_NOTE } page;
+static int pick;
+static enum act {
+	A_BACK, A_CLOSE, A_FLASH, A_START, A_NO_MODEM, A_DEFAULT, A_CHECK, A_DRIVERS,
+	A_RENAME, A_INFO, A_DELETE, A_SURE, A_SNOW, A_LOOK,
+} row_act[MAX_ROWS + 6];
+static char rows[MAX_ROWS + 6][LABEL_LEN];
+static int nrows;
+static char lines[MAX_LINES][64];
+static int nlines;
+static char note_path[PATH_LEN];
+static int snow = 1;
+static long long hold_at;
+static unsigned hold_key;
 static long long deadline_ms;
 
 static void log_msg(const char *fmt, ...)
@@ -184,20 +205,43 @@ static void read_meta(struct image *img)
 	}
 }
 
-static int is_ext4(const char *path)
+static uint32_t le32(const unsigned char *p)
 {
-	unsigned char magic[2];
-	int fd = open(path, O_RDONLY);
+	return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* Only looks at the head of the file system, nothing is mounted */
+static int read_ext4(struct image *img)
+{
+	unsigned char b[1024];
+	int fd = open(img->path, O_RDONLY | O_CLOEXEC), shift;
 	ssize_t n;
 
 	if (fd < 0)
 		return 0;
-	n = pread(fd, magic, sizeof(magic), 1080);
+	n = pread(fd, b, sizeof(b), 1024);
 	close(fd);
-	return n == (ssize_t)sizeof(magic) && magic[0] == 0x53 && magic[1] == 0xef;
+	if (n != (ssize_t)sizeof(b) || b[56] != 0x53 || b[57] != 0xef)
+		return 0;
+	shift = 10 + (le32(b + 24) & 7);
+	img->size = (long long)le32(b + 4) << shift;
+	img->room = (long long)le32(b + 12) << shift;
+	img->errors = b[58] & 2 || le32(b + 0x194);
+	return 1;
 }
 
-static int add_image(const char *path)
+static const char *problem(const struct image *img)
+{
+	if (img->broken)
+		return "The file is damaged, it does not open.";
+	if (img->errors)
+		return "Linux found errors in its files.";
+	if (img->size && img->room >> 20 < LOW_MB)
+		return "It is almost full.";
+	return NULL;
+}
+
+static int add_image(const char *path, int must_open)
 {
 	struct stat st;
 	struct image *img;
@@ -206,10 +250,6 @@ static int add_image(const char *path)
 		return 0;
 	if (stat(path, &st) < 0 || !S_ISREG(st.st_mode))
 		return 0;
-	if (!is_ext4(path)) {
-		log_msg("scan: skip non-ext4 %s", path);
-		return 0;
-	}
 	for (int i = 0; i < nimages; i++)
 		if (images[i].dev == st.st_dev && images[i].ino == st.st_ino)
 			return 0;
@@ -219,6 +259,13 @@ static int add_image(const char *path)
 	img->enabled = 1;
 	img->dev = st.st_dev;
 	img->ino = st.st_ino;
+	img->used = (long long)st.st_blocks * 512;
+	if (!read_ext4(img)) {
+		log_msg("scan: not ext4 %s", path);
+		if (must_open)
+			return 0;
+		img->broken = 1;
+	}
 	read_meta(img);
 	if (!img->enabled) {
 		log_msg("scan: disabled %s", path);
@@ -229,7 +276,7 @@ static int add_image(const char *path)
 	return 1;
 }
 
-static void scan_dir(const char *dir)
+static void scan_dir(const char *dir, int must_open)
 {
 	DIR *d = opendir(dir);
 	struct dirent *de;
@@ -248,7 +295,7 @@ static void scan_dir(const char *dir)
 		if (!dot || strcasecmp(dot, ".img"))
 			continue;
 		snprintf(path, sizeof(path), "%s/%s", dir, de->d_name);
-		add_image(path);
+		add_image(path, must_open);
 	}
 	closedir(d);
 }
@@ -312,6 +359,10 @@ static void read_config(void)
 			copy_str(default_name, sizeof(default_name), val);
 		else if (!strcasecmp(key, "logo"))
 			copy_str(logo_word, sizeof(logo_word), val);
+		else if (!strcasecmp(key, "theme"))
+			ui_theme(val);
+		else if (!strcasecmp(key, "snow"))
+			snow = atoi(val) != 0;
 		else if (!strcasecmp(key, "android_boot"))
 			copy_str(android_boot_name, sizeof(android_boot_name), val);
 	}
@@ -353,6 +404,10 @@ static void build_entries(void)
 		copy_str(entries[nentries].label, sizeof(entries[nentries].label), "Charging look");
 		nentries++;
 	}
+	entries[nentries].type = ENTRY_LOOK;
+	entries[nentries].image = -1;
+	copy_str(entries[nentries].label, sizeof(entries[nentries].label), "Menu look");
+	nentries++;
 	snprintf(apath, sizeof(apath), "%s/installer/install.sh", root_dir);
 	if (access(apath, R_OK) == 0) {
 		entries[nentries].type = ENTRY_INSTALL;
@@ -375,12 +430,189 @@ static int find_default(void)
 {
 	if (default_name[0])
 		for (int i = 0; i < nimages; i++)
-			if (name_matches(&images[i], default_name))
+			if (!images[i].broken && name_matches(&images[i], default_name))
 				return i;
 	for (int i = 0; i < nimages; i++)
-		if (images[i].is_default)
+		if (!images[i].broken && images[i].is_default)
 			return i;
+	for (int i = 0; i < nimages; i++)
+		if (!images[i].broken)
+			return i;
+	return -1;
+}
+
+static void scan(void)
+{
+	char dir[PATH_LEN + 32];
+
+	nimages = 0;
+	scan_dir(root_dir, 1);
+	snprintf(dir, sizeof(dir), "%s/images", root_dir);
+	scan_dir(dir, 0);
+	qsort(images, nimages, sizeof(images[0]), image_cmp);
+	build_entries();
+}
+
+/* key=value in bootmenu.conf, the other lines stay */
+static int conf_set(const char *key, const char *val)
+{
+	char path[PATH_LEN + 32], new[PATH_LEN + 40], line[512];
+	size_t n = strlen(key);
+	FILE *in, *out;
+	int fd, bad, ends = 1;
+
+	snprintf(path, sizeof(path), "%s/bootmenu.conf", root_dir);
+	snprintf(new, sizeof(new), "%s.new", path);
+	fd = open(new, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	out = fd < 0 ? NULL : fdopen(fd, "w");
+	if (!out)
+		return -1;
+	in = fopen(path, "r");
+	while (in && fgets(line, sizeof(line), in)) {
+		if (ends && !strncmp(line, key, n) && line[n + strspn(line + n, " \t")] == '=') {
+			ends = strchr(line, '\n') != NULL;
+			continue;
+		}
+		ends = strchr(line, '\n') != NULL;
+		fputs(line, out);
+	}
+	bad = in && ferror(in);
+	if (in)
+		fclose(in);
+	fprintf(out, "%s%s=%s\n", ends ? "" : "\n", key, val);
+	bad |= fflush(out) || ferror(out) || fsync(fd);
+	bad |= fclose(out) != 0;
+	if (bad || rename(new, path)) {
+		log_msg("config: %s not saved errno=%d", key, errno);
+		unlink(new);
+		return -1;
+	}
+	log_msg("config: %s=%s", key, val);
 	return 0;
+}
+
+static void add_row(enum act act, const char *label)
+{
+	row_act[nrows] = act;
+	copy_str(rows[nrows++], LABEL_LEN, label);
+}
+
+static void __attribute__((format(printf, 1, 2))) add_line(const char *fmt, ...)
+{
+	va_list ap;
+
+	if (nlines == MAX_LINES)
+		return;
+	va_start(ap, fmt);
+	vsnprintf(lines[nlines++], sizeof(lines[0]), fmt, ap);
+	va_end(ap);
+}
+
+static const struct image *held(void)
+{
+	return &images[entries[selected].image];
+}
+
+static void gb(char *s, size_t len, long long n)
+{
+	if (n >> 30)
+		snprintf(s, len, "%lld.%lld GB", n >> 30, (n >> 20) % 1024 * 10 / 1024);
+	else
+		snprintf(s, len, "%lld MB", n >> 20);
+}
+
+static void read_note(void)
+{
+	FILE *f = fopen(note_path, "r");
+	char line[128];
+
+	while (f && fgets(line, sizeof(line), f))
+		add_line("%.63s", trim(line));
+	if (f)
+		fclose(f);
+	unlink(note_path);
+}
+
+static void open_page(int p)
+{
+	const struct image *img = p >= P_DISTRO && p <= P_SURE ? held() : NULL;
+	const char *bad = img ? problem(img) : NULL;
+	char a[32], b[32];
+
+	page = p;
+	pick = nrows = nlines = 0;
+	countdown_active = 0;
+	hold_at = 0;
+	switch (page) {
+	case P_MAIN:
+		break;
+	case P_ANDROID:
+		add_line("This replaces the boot partition with:");
+		add_line("%.57s", android_boot_name);
+		add_line("Then the tablet starts Android.");
+		add_row(A_CLOSE, "Cancel");
+		add_row(A_FLASH, "Flash and restart");
+		break;
+	case P_DISTRO:
+		if (bad)
+			add_line("%s", bad);
+		if (!img->broken) {
+			add_row(A_START, "Start");
+			add_row(A_NO_MODEM, "Start without modem");
+			if (selected != find_default())
+				add_row(A_DEFAULT, "Make default");
+			add_row(A_CHECK, "Check and fix");
+			add_row(A_DRIVERS, "Reinstall drivers");
+		}
+		add_row(A_RENAME, "Rename");
+		add_row(A_INFO, "Info");
+		add_row(A_DELETE, "Delete");
+		add_row(A_CLOSE, "Back");
+		break;
+	case P_INFO:
+		if (img->distro[0])
+			add_line("System   %s %s", img->distro, img->version);
+		add_line("File     %.48s", strrchr(img->path, '/') + 1);
+		gb(a, sizeof(a), img->used);
+		add_line("Takes    %s of the tablet", a);
+		if (!img->broken) {
+			gb(a, sizeof(a), img->room);
+			gb(b, sizeof(b), img->size);
+			add_line("Free     about %s of %s", a, b);
+		}
+		add_line("Default  %s", selected == find_default() ? "yes" : "no");
+		add_line("%s", bad ? bad : "No problem found.");
+		add_row(A_BACK, "Back");
+		break;
+	case P_DELETE:
+		gb(a, sizeof(a), img->used);
+		add_line("This deletes the system and all files in it.");
+		add_line("It gives back %s.", a);
+		add_row(A_BACK, "Cancel");
+		add_row(A_DELETE, "Delete");
+		break;
+	case P_SURE:
+		/* The other way round, so a double tap does not delete */
+		add_line("Really? It cannot be undone.");
+		add_row(A_SURE, "Delete it for ever");
+		add_row(A_BACK, "Cancel");
+		pick = 1;
+		break;
+	case P_LOOK:
+		for (int i = 0; i < THEMES; i++) {
+			snprintf(a, sizeof(a), "%c%s%s", toupper(themes[i].name[0]), themes[i].name + 1,
+				 i == theme ? " - now" : "");
+			add_row(A_LOOK + i, a);
+		}
+		add_row(A_SNOW, snow ? "Snow: on" : "Snow: off");
+		add_row(A_CLOSE, "Back");
+		pick = theme;
+		break;
+	case P_NOTE:
+		read_note();
+		add_row(A_CLOSE, "Okay");
+		break;
+	}
 }
 
 #define LOGO_H	350
@@ -407,15 +639,17 @@ static struct rect foot(void)
 
 static int row_count(void)
 {
-	return confirm_android ? 2 : nentries;
+	return page == P_MAIN ? nentries : nrows;
 }
 
 static struct rect row_rect(int i)
 {
 	struct rect r = list_box();
-	int skip = confirm_android ? 190 : 0;
+	int skip = page != P_MAIN && nlines ? nlines * 42 + 34 : 0, h = row_h;
 
-	return (struct rect){ r.x + 26, r.y + 98 + skip + i * row_h, r.w - 52, row_h };
+	if (page != P_MAIN)
+		h = imin(76, (r.h - 98 - 20 - skip) / imax(1, nrows));
+	return (struct rect){ r.x + 26, r.y + 98 + skip + i * h, r.w - 52, h };
 }
 
 static int row_at(int x, int y)
@@ -431,9 +665,9 @@ static void place_window(void)
 	int need = BORDER + BAR_H + LOGO_H + 44 + 98 + 34 + FOOT_H;
 
 	win.w = imin(940, W - 60);
-	while (need + nentries * row_h > H - 60 && row_h > 48)
+	while (need + imax(nentries, 9) * row_h > H - 60 && row_h > 48)
 		row_h -= 2;
-	win.h = imin(H, imax(1200, need + nentries * row_h));
+	win.h = imin(H, imax(1200, need + imax(nentries, 9) * row_h));
 	win.x = (W - win.w) / 2;
 	win.y = (H - win.h) / 2;
 }
@@ -443,7 +677,11 @@ static void row_label(int i, int room, char *out, size_t len)
 	const struct entry *e = &entries[i];
 	int def = nimages > 0 && e->type == ENTRY_IMAGE && e->image == find_default();
 
-	snprintf(out, len, "%s%s", e->label, def ? " - default" : "");
+	int bad = e->type == ENTRY_IMAGE && problem(&images[e->image]);
+
+	snprintf(out, len, "%s%s%s", e->label, def ? " - default" : "", bad ? " - problem" : "");
+	if ((int)strlen(out) > room && bad)
+		snprintf(out, len, "%.*s - problem", imax(1, room - 10), e->label);
 	if ((int)strlen(out) > room)
 		copy_str(out, len, e->label);
 	if ((int)strlen(out) > room && room > 3)
@@ -462,6 +700,22 @@ static void draw_row(int i, const char *label, int chosen)
 	text(F_ROW, r.x + 22 + 4 * 18, y, label, c);
 }
 
+static void page_title(char *s, size_t len, int room)
+{
+	static const char *const names[] = {
+		[P_MAIN] = "BOOT MENU", [P_ANDROID] = "FLASH ANDROID BOOT?",
+		[P_LOOK] = "MENU LOOK", [P_NOTE] = "RESULT",
+	};
+
+	if (page == P_NOTE && !nrows)
+		snprintf(s, len, S_RIGHT " WORKING");
+	else if (names[page])
+		snprintf(s, len, S_RIGHT " %s", names[page]);
+	else
+		snprintf(s, len, S_RIGHT " %s%.*s%s", page == P_DELETE || page == P_SURE ? "DELETE " : "",
+			 imax(1, room - 10), held()->label, page == P_DELETE || page == P_SURE ? "?" : "");
+}
+
 static void draw_scene(void)
 {
 	struct rect list = list_box();
@@ -473,19 +727,24 @@ static void draw_scene(void)
 	draw_min(bar_button(win, 2));
 	draw_max(bar_button(win, 1));
 	text_in(F_KEY, bar_button(win, 0), S_CROSS, C_TEXT);
-	if (cross(logo_box(), clip).h)
+	if (cross(logo_box(), clip).h) {
+		int flakes = logo.flakes;
+
+		logo.flakes = snow ? flakes : 0;
 		draw_logo(logo_box());
+		logo.flakes = flakes;
+	}
 
 	draw_box(list, mix(C_INK, C_LINE, 218));
-	text(F_BOLD, list.x + 38, list.y + 36, confirm_android ?
-	     S_RIGHT " FLASH ANDROID BOOT?" : S_RIGHT " BOOT MENU", C_LINE);
-	if (confirm_android) {
-		text(F_TERM, list.x + 38, list.y + 104, "This replaces the boot partition with:", C_TEXT);
-		snprintf(s, sizeof(s), "%.*s", (list.w - 76) / 16, android_boot_name);
-		text(F_TERM, list.x + 38, list.y + 146, s, C_LINE);
-		text(F_TERM, list.x + 38, list.y + 188, "Then the tablet starts Android.", C_TEXT);
-		draw_row(0, "Cancel", !confirm_pick);
-		draw_row(1, "Flash and restart", confirm_pick);
+	page_title(s, sizeof(s), (list.w - 76) / 18);
+	text(F_BOLD, list.x + 38, list.y + 36, s, C_LINE);
+	if (page != P_MAIN) {
+		for (int i = 0; i < nlines; i++) {
+			snprintf(s, sizeof(s), "%.*s", (list.w - 76) / 16, lines[i]);
+			text(F_TERM, list.x + 38, list.y + 104 + i * 42, s, C_TEXT);
+		}
+		for (int i = 0; i < nrows; i++)
+			draw_row(i, rows[i], i == pick);
 	} else {
 		for (int i = 0; i < nentries; i++) {
 			row_label(i, room, s, sizeof(s));
@@ -495,8 +754,10 @@ static void draw_scene(void)
 	if (countdown_active)
 		snprintf(s, sizeof(s), "Starts in %d s. Touch or a key stops that.",
 			 imax(0, (int)((deadline_ms - now_ms() + 999) / 1000)));
+	else if (page == P_MAIN && nimages)
+		snprintf(s, sizeof(s), "Tap starts. Hold a distro for its options.");
 	else
-		snprintf(s, sizeof(s), "Volume keys move, power button starts. Or tap.");
+		snprintf(s, sizeof(s), "Volume keys move, power button chooses. Or tap.");
 	text_in(F_SMALL, foot(), s, C_DIM);
 }
 
@@ -508,8 +769,9 @@ static void redraw(struct rect r)
 	clip = (struct rect){ 0, 0, W, H };
 }
 
-static int write_choice(const char *path)
+static int write_choice(const char *what, const char *path)
 {
+	char s[PATH_LEN + 32];
 	int fd = open(out_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	ssize_t n;
 
@@ -517,17 +779,100 @@ static int write_choice(const char *path)
 		log_msg("choice: open %s failed errno=%d", out_path, errno);
 		return -1;
 	}
-	n = write(fd, path, strlen(path));
-	if (n == (ssize_t)strlen(path))
-		n = write(fd, "\n", 1);
+	snprintf(s, sizeof(s), "%s%s\n", what, path);
+	n = write(fd, s, strlen(s));
 	fsync(fd);
 	close(fd);
-	if (n != 1) {
+	if (n != (ssize_t)strlen(s)) {
 		log_msg("choice: write failed errno=%d", errno);
 		return -1;
 	}
-	log_msg("choice: image %s", path);
+	log_msg("choice: %s%s", what, path);
 	return 0;
+}
+
+static void delete_image(void)
+{
+	char meta[PATH_LEN + 16], path[PATH_LEN];
+	int bad;
+
+	copy_str(path, sizeof(path), held()->path);
+	snprintf(meta, sizeof(meta), "%s.meta", path);
+	bad = unlink(path);
+	log_msg("delete: %s rc=%d errno=%d", path, bad, bad ? errno : 0);
+	if (!bad)
+		unlink(meta);
+	sync();
+	scan();
+	selected = imax(0, find_default());
+	open_page(P_NOTE);
+	nlines = 0;
+	add_line(bad ? "It could not be deleted." : "It is deleted.");
+}
+
+static int choose_row(void)
+{
+	const struct image *img = page >= P_DISTRO && page <= P_SURE ? held() : NULL;
+	enum act act = row_act[pick];
+	const char *what = act == A_NO_MODEM ? "nomodem " : act == A_CHECK ? "check " :
+			   act == A_DRIVERS ? "drivers " : act == A_RENAME ? "rename " : "";
+
+	switch (act) {
+	case A_CLOSE:
+		open_page(P_MAIN);
+		return -2;
+	case A_BACK:
+		open_page(P_DISTRO);
+		return -2;
+	case A_FLASH:
+		log_msg("choice: flash android boot");
+		return 13;
+	case A_START:
+		return write_choice("", img->path) == 0 ? 0 : 2;
+	case A_NO_MODEM:
+	case A_CHECK:
+	case A_DRIVERS:
+	case A_RENAME:
+		if (write_choice(what, img->path))
+			return 2;
+		if (act == A_CHECK || act == A_DRIVERS) {
+			/* The init script works now, this stays on the screen */
+			open_page(P_NOTE);
+			nrows = nlines = 0;
+			add_line("One moment ...");
+			redraw((struct rect){ 0, 0, W, H });
+		}
+		return 16;
+	case A_DEFAULT:
+		if (!conf_set("default", strrchr(img->path, '/') + 1))
+			copy_str(default_name, sizeof(default_name), strrchr(img->path, '/') + 1);
+		open_page(P_MAIN);
+		return -2;
+	case A_INFO:
+		open_page(P_INFO);
+		return -2;
+	case A_DELETE:
+		open_page(page == P_DELETE ? P_SURE : P_DELETE);
+		return -2;
+	case A_SURE:
+		delete_image();
+		return -2;
+	case A_SNOW:
+		snow = !snow;
+		conf_set("snow", snow ? "1" : "0");
+		act = pick;
+		open_page(P_LOOK);
+		pick = act;
+		return -2;
+	default:
+		theme = act - A_LOOK;
+		conf_set("theme", themes[theme].name);
+		if (ui_backdrop())
+			log_msg("out of memory");
+		open_page(P_LOOK);
+		dirty = (struct rect){ 0, 0, W, H };
+		return -2;
+	}
 }
 
 static int choose_entry(void)
@@ -536,25 +881,23 @@ static int choose_entry(void)
 
 	if (selected < 0 || selected >= nentries)
 		return 2;
-	if (confirm_android && !confirm_pick) {
-		confirm_android = 0;
-		log_msg("confirm: cancelled");
-		return -2;
-	}
+	if (page != P_MAIN)
+		return choose_row();
 	e = &entries[selected];
 	switch (e->type) {
 	case ENTRY_IMAGE:
-		return write_choice(images[e->image].path) == 0 ? 0 : 2;
-	case ENTRY_ANDROID:
-		if (!confirm_android) {
-			confirm_android = 1;
-			confirm_pick = 0;
-			countdown_active = 0;
-			log_msg("confirm: android boot flash");
+		if (images[e->image].broken) {
+			open_page(P_DISTRO);
 			return -2;
 		}
-		log_msg("choice: flash android boot");
-		return 13;
+		return write_choice("", images[e->image].path) == 0 ? 0 : 2;
+	case ENTRY_ANDROID:
+		log_msg("confirm: android boot flash");
+		open_page(P_ANDROID);
+		return -2;
+	case ENTRY_LOOK:
+		open_page(P_LOOK);
+		return -2;
 	case ENTRY_THEME:
 		log_msg("choice: charging theme");
 		return 14;
@@ -623,28 +966,37 @@ static void move_selection(int delta)
 
 static int handle_key(unsigned code, int value)
 {
+	/* On a distro the button waits: short starts it, long opens its options */
+	if (!value && code == hold_key && hold_at) {
+		hold_at = 0;
+		return choose_entry();
+	}
 	if (value != 1)
 		return -1;
 	countdown_active = 0;
+	hold_at = 0;
 	switch (code) {
 	case KEY_UP:
 	case KEY_VOLUMEUP:
 	case KEY_DOWN:
 	case KEY_VOLUMEDOWN:
-		if (confirm_android)
-			confirm_pick = !confirm_pick;
+		if (page != P_MAIN)
+			pick = (pick + (code == KEY_UP || code == KEY_VOLUMEUP ? nrows - 1 : 1)) % nrows;
 		else
 			move_selection(code == KEY_UP || code == KEY_VOLUMEUP ? -1 : 1);
 		return -2;
 	case KEY_ENTER:
 	case KEY_KPENTER:
 	case KEY_POWER:
+		if (page == P_MAIN && entries[selected].type == ENTRY_IMAGE) {
+			hold_key = code;
+			hold_at = now_ms() + HOLD_MS;
+			return -2;
+		}
 		return choose_entry();
 	case KEY_ESC:
 	case KEY_BACK:
-		if (confirm_android)
-			log_msg("confirm: cancelled");
-		confirm_android = 0;
+		open_page(page >= P_INFO && page <= P_SURE ? P_DISTRO : P_MAIN);
 		return -2;
 	}
 	return -2;
@@ -662,8 +1014,13 @@ static int touch_sync(void)
 		countdown_active = 0;
 		down_row = row_at(touch_x, touch_y);
 		touch = T_NONE;
+		hold_at = 0;
 		if (down_row >= 0) {
 			touch = T_ROW;
+			if (page == P_MAIN && entries[down_row].type == ENTRY_IMAGE) {
+				hold_key = 0;
+				hold_at = now_ms() + HOLD_MS;
+			}
 		} else if (inside(bar, touch_x, touch_y) || inside(logo_box(), touch_x, touch_y)) {
 			touch = T_DRAG;
 			drag_x = touch_x - win.x;
@@ -680,12 +1037,13 @@ static int touch_sync(void)
 	}
 	if (touching)
 		return -1;
+	hold_at = 0;
 	row = touch == T_ROW ? row_at(touch_x, touch_y) : -1;
 	touch = T_NONE;
 	if (row < 0 || row != down_row)
 		return -1;
-	if (confirm_android)
-		confirm_pick = row;
+	if (page != P_MAIN)
+		pick = row;
 	else
 		selected = row;
 	return choose_entry();
@@ -718,6 +1076,22 @@ static int handle_event(const struct input_event *ev)
 	return -1;
 }
 
+static void hold(void)
+{
+	if (!hold_at || now_ms() < hold_at)
+		return;
+	hold_at = 0;
+	if (!hold_key) {
+		if (touch != T_ROW || row_at(touch_x, touch_y) != down_row)
+			return;
+		selected = down_row;
+		touch = T_NONE;
+	}
+	log_msg("hold: %s", entries[selected].label);
+	open_page(P_DISTRO);
+	dirty = join(dirty, win);
+}
+
 /* The init script stops the menu when this number stays the same */
 static void still_alive(void)
 {
@@ -737,7 +1111,7 @@ static void still_alive(void)
 static void usage(const char *argv0)
 {
 	fprintf(stderr,
-		"usage: %s [--root DIR] [--out FILE] [--alive FILE] [--timeout SECONDS] [--list | --default]\n",
+		"usage: %s [--root DIR] [--out FILE] [--alive FILE] [--note FILE] [--timeout SECONDS] [--list | --default]\n",
 		argv0);
 }
 
@@ -756,6 +1130,8 @@ int main(int argc, char **argv)
 			copy_str(out_path, sizeof(out_path), argv[++i]);
 		else if (!strcmp(argv[i], "--timeout") && i + 1 < argc)
 			arg_timeout = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--note") && i + 1 < argc)
+			copy_str(note_path, sizeof(note_path), argv[++i]);
 		else if (!strcmp(argv[i], "--list"))
 			list_only = 1;
 		else if (!strcmp(argv[i], "--default"))
@@ -780,15 +1156,8 @@ int main(int argc, char **argv)
 	if (arg_timeout >= 0)
 		timeout_secs = arg_timeout;
 
-	scan_dir(root_dir);
-	{
-		char images_dir[PATH_LEN + 32];
-		snprintf(images_dir, sizeof(images_dir), "%s/images", root_dir);
-		scan_dir(images_dir);
-	}
-	qsort(images, nimages, sizeof(images[0]), image_cmp);
-	build_entries();
-	selected = nimages ? find_default() : 0;
+	scan();
+	selected = imax(0, find_default());
 	if (nentries > 0)
 		selected = selected < nentries ? selected : 0;
 
@@ -798,7 +1167,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	if (default_only) {
-		if (nimages)
+		if (find_default() >= 0)
 			puts(images[find_default()].path);
 		return 0;
 	}
@@ -812,11 +1181,13 @@ int main(int argc, char **argv)
 	}
 
 	open_inputs();
-	countdown_active = timeout_secs > 0 && nimages > 0;
+	countdown_active = timeout_secs > 0 && find_default() >= 0;
 	log_msg("start: images=%d entries=%d selected=%d timeout=%d", nimages,
 		nentries, selected, timeout_secs);
 
 	place_window();
+	if (note_path[0] && !access(note_path, R_OK))
+		open_page(P_NOTE);
 	if (ui_backdrop() || logo_init(logo_word, logo_box().w, LOGO_H)) {
 		log_msg("out of memory");
 		goto out;
@@ -833,6 +1204,7 @@ int main(int argc, char **argv)
 		int n;
 
 		still_alive();
+		hold();
 		FD_ZERO(&set);
 		for (int i = 0; i < ninputs; i++)
 			FD_SET(input_fds[i], &set);
@@ -874,9 +1246,11 @@ int main(int argc, char **argv)
 		}
 		now = now_ms();
 		if (now - last >= SNOW_MS) {
-			logo_step(imin(100, (int)(now - last)) / 1000.f);
+			if (snow) {
+				logo_step(imin(100, (int)(now - last)) / 1000.f);
+				redraw(logo_box());
+			}
 			last = now;
-			redraw(logo_box());
 			if (countdown_active)
 				redraw(foot());
 		}

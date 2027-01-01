@@ -1906,6 +1906,17 @@ static bool dw_mci_clear_pending_data_complete(struct dw_mci *host)
 	return true;
 }
 
+/*
+ * The controller has a timeout only for reads. An SDIO card that stays busy
+ * in a write would block the host for ever. Cards with storage may be busy
+ * for long, and the block layer has its own timeout.
+ */
+static bool dw_mci_wants_drto(struct dw_mci *host)
+{
+	return host->dir_status == MMC_DATA_READ ||
+	       (host->mrq && host->mrq->cmd->opcode == SD_IO_RW_EXTENDED);
+}
+
 static void dw_mci_work_func(struct work_struct *t)
 {
 	struct dw_mci *host = from_work(host, t, bh_work);
@@ -2011,7 +2022,7 @@ static void dw_mci_work_func(struct work_struct *t)
 				 * If all data-related interrupts don't come
 				 * within the given time in reading data state.
 				 */
-				if (host->dir_status == MMC_DATA_READ)
+				if (dw_mci_wants_drto(host))
 					dw_mci_set_drto(host);
 				break;
 			}
@@ -2051,7 +2062,7 @@ static void dw_mci_work_func(struct work_struct *t)
 				 * interrupt doesn't come within the given time.
 				 * in reading data state.
 				 */
-				if (host->dir_status == MMC_DATA_READ)
+				if (dw_mci_wants_drto(host))
 					dw_mci_set_drto(host);
 				break;
 			}
@@ -2652,6 +2663,22 @@ static void dw_mci_handle_cd(struct dw_mci *host)
 		msecs_to_jiffies(host->detect_delay_ms));
 }
 
+/*
+ * With an empty FIFO the controller asks for data until the transfer is over.
+ * If the command failed it is never over: the error is handled in bh_work, and
+ * that cannot run while this interrupt keeps the CPU that holds host->lock.
+ * So stop asking once all data is in the FIFO. dw_mci_submit_data() turns it
+ * on again for the next PIO transfer.
+ */
+static void dw_mci_mask_idle_pio(struct dw_mci *host, u32 irqs)
+{
+	spin_lock(&host->irq_lock);
+	/* Look again: a new transfer sets sg before it takes the lock */
+	if (!host->sg)
+		mci_writel(host, INTMASK, mci_readl(host, INTMASK) & ~irqs);
+	spin_unlock(&host->irq_lock);
+}
+
 static irqreturn_t dw_mci_interrupt(int irq, void *dev_id)
 {
 	struct dw_mci *host = dev_id;
@@ -2734,12 +2761,16 @@ static irqreturn_t dw_mci_interrupt(int irq, void *dev_id)
 			mci_writel(host, RINTSTS, SDMMC_INT_RXDR);
 			if (host->dir_status == MMC_DATA_READ && host->sg)
 				dw_mci_read_data_pio(host, false);
+			if (!host->sg)
+				dw_mci_mask_idle_pio(host, SDMMC_INT_RXDR);
 		}
 
 		if (pending & SDMMC_INT_TXDR) {
 			mci_writel(host, RINTSTS, SDMMC_INT_TXDR);
 			if (host->dir_status == MMC_DATA_WRITE && host->sg)
 				dw_mci_write_data_pio(host);
+			if (!host->sg)
+				dw_mci_mask_idle_pio(host, SDMMC_INT_TXDR);
 		}
 
 		if (pending & SDMMC_INT_CMD_DONE) {
@@ -3100,6 +3131,17 @@ static void dw_mci_dto_timer(struct timer_list *t)
 		 * we should notify the driver to terminate current transfer
 		 * and report a data timeout to the core.
 		 */
+		if (host->dir_status == MMC_DATA_WRITE)
+			dev_warn_ratelimited(host->dev,
+					     "write did not end: state %d events %lx/%lx %s sg %d cmd %08x arg %08x size %u sent %u/%u status %08x raw %08x mask %08x ctrl %08x\n",
+					     host->state, host->pending_events,
+					     host->completed_events,
+					     host->using_dma ? "dma" : "pio", !!host->sg,
+					     mci_readl(host, CMD), mci_readl(host, CMDARG),
+					     mci_readl(host, BYTCNT), mci_readl(host, TCBCNT),
+					     mci_readl(host, TBBCNT), mci_readl(host, STATUS),
+					     mci_readl(host, RINTSTS), mci_readl(host, INTMASK),
+					     mci_readl(host, CTRL));
 		host->data_status = SDMMC_INT_DRTO;
 		set_bit(EVENT_DATA_ERROR, &host->pending_events);
 		set_bit(EVENT_DATA_COMPLETE, &host->pending_events);

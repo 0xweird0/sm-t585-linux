@@ -1,0 +1,27 @@
+# Languages of the installer question. Fields between "|":
+#
+#   locale | name | keyboard layouts | extra font
+#
+# Two layouts: the globe key of the touch keyboard, or Alt+Shift, changes between them.
+
+en_US | English (US)          | us
+en_GB | English (UK)          | gb
+ar_EG | Arabic                | us,ara
+cs_CZ | Czech                 | cz
+de_DE | German                | de
+el_GR | Greek                 | us,gr
+es_ES | Spanish               | es
+fa_IR | Persian               | us,ir
+fr_FR | French                | fr
+he_IL | Hebrew                | us,il
+id_ID | Indonesian            | us
+it_IT | Italian               | it
+ja_JP | Japanese              | jp      | cjk
+ko_KR | Korean                | kr      | cjk
+nl_NL | Dutch                 | us
+pl_PL | Polish                | pl
+pt_BR | Portuguese (Brazil)   | br
+ru_RU | Russian               | us,ru
+tr_TR | Turkish               | tr
+uk_UA | Ukrainian             | us,ua
+zh_CN | Chinese (simplified)  | cn      | cjk

@@ -1328,10 +1328,17 @@ static void __ath10k_sdio_write_async(struct ath10k *ar,
 	int ret;
 
 	skb = req->skb;
-	ret = ath10k_sdio_write(ar, req->address, skb->data, skb->len);
-	if (ret)
+	/* On the way to a restart each write would wait for its timeout */
+	if (test_bit(ATH10K_FLAG_CRASH_FLUSH, &ar->dev_flags))
+		ret = -ESHUTDOWN;
+	else
+		ret = ath10k_sdio_write(ar, req->address, skb->data, skb->len);
+	if (ret && ret != -ESHUTDOWN)
 		ath10k_warn(ar, "failed to write skb to 0x%x asynchronously: %d",
 			    req->address, ret);
+	/* The card hangs, only a reset brings it back */
+	if (ret == -ETIMEDOUT && ar->state == ATH10K_STATE_ON)
+		ath10k_core_start_recovery(ar);
 
 	if (req->htc_msg) {
 		ep = &ar->htc.endpoint[req->eid];
@@ -1437,6 +1444,10 @@ static int ath10k_sdio_set_mbox_sleep(struct ath10k *ar, bool enable_sleep)
 			udelay(ATH10K_CIS_XTAL_SETTLE_DURATION_IN_US);
 			retry--;
 		} while (retry > 0);
+
+		if (!ret && rtc_state != ATH10K_CIS_RTC_STATE_ON)
+			ath10k_warn(ar, "mbox is not awake yet, rtc state %d\n",
+				    rtc_state);
 	}
 
 release:
@@ -1629,11 +1640,9 @@ static void ath10k_sdio_hif_power_down(struct ath10k *ar)
 	sdio_claim_host(ar_sdio->func);
 
 	ret = sdio_disable_func(ar_sdio->func);
-	if (ret) {
+	/* Go on after an error: a card that hangs needs the reset most */
+	if (ret)
 		ath10k_warn(ar, "unable to disable sdio function: %d\n", ret);
-		sdio_release_host(ar_sdio->func);
-		return;
-	}
 
 	ret = mmc_hw_reset(ar_sdio->func->card);
 	if (ret)

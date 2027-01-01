@@ -69,6 +69,7 @@ The files contain the day of the build, but not your name, computer or time zone
 | `configs/exynos7870.config` | Kernel settings |
 | `configs/initramfs-modules.txt` | Modules in the boot image |
 | `installer/links.txt` | Distros, and where they come from |
+| `installer/languages.txt` | Languages and keyboards the installer offers |
 | `installer/shell.txt` | Desktops, login screens and their packages |
 
 | Other scripts | What |
@@ -107,7 +108,7 @@ Changed:
 | `drivers/clk/samsung`, `drivers/thermal/samsung` | Speeds and temperature |
 | `drivers/input/touchscreen/stmfts.c`, `zinitix.c` | Touch |
 | `drivers/bluetooth`, `drivers/net/wireless/ath/ath10k` | Bluetooth and Wi-Fi |
-| `drivers/mmc/host/dw_mmc*` | Storage |
+| `drivers/mmc/host/dw_mmc*` | Storage, and a time limit for sending to the Wi-Fi card |
 | `drivers/extcon/extcon-sm5502.c` | USB cable detection |
 | `drivers/i2c`, `drivers/iio/adc`, `drivers/iommu` | Buses, sensors, memory for the devices |
 | `sound/soc/codecs/rt5659.c` | Microphone and headphones |

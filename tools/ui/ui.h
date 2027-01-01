@@ -16,11 +16,26 @@
 #endif
 
 #define UI_WALLPAPER	"/etc/wallpaper"
+#define UI_OWN		"/mnt/data/linux/wallpaper"
 #define UI_LINK		"github.com/0xweird0/"
 
-#define C_LINE	0x0093ad6c
-#define C_TINT	0x001a221b
-#define C_INK	0x00141716
+/* The first one is the picture as it is, the others color it */
+static const struct theme {
+	const char *name;
+	uint32_t line, tint, ink;
+} themes[] = {
+	{ "forest", 0x0093ad6c, 0x001a221b, 0x00141716 },
+	{ "ocean",  0x006fa8dc, 0x00182230, 0x0012161c },
+	{ "violet", 0x00b294e0, 0x00211b2e, 0x0017141c },
+	{ "amber",  0x00e0a850, 0x002a2116, 0x001a1612 },
+	{ "rose",   0x00e08a9c, 0x002c1b20, 0x001b1416 },
+	{ "grey",   0x00b4bab8, 0x001f2121, 0x00151616 },
+};
+#define THEMES	((int)(sizeof(themes) / sizeof(themes[0])))
+static int theme;
+#define C_LINE	(themes[theme].line)
+#define C_TINT	(themes[theme].tint)
+#define C_INK	(themes[theme].ink)
 #define C_TEXT	0x00e4e8e1
 #define C_DIM	0x00a9b1a6
 #define C_DARK	0x0010140d
@@ -276,19 +291,35 @@ static int ui_open(void)
 	return 0;
 }
 
+static void ui_theme(const char *name)
+{
+	int i;
+
+	for (i = 0; i < THEMES; i++)
+		if (!strcmp(themes[i].name, name))
+			theme = i;
+}
+
 static int ui_backdrop(void)
 {
-	const char *path = UI_WALLPAPER;
+	const char *path = UI_WALLPAPER, *own = UI_OWN;
 	int x, y;
 
 #ifdef TESTING
 	if (getenv("TEST_WALL"))
 		path = getenv("TEST_WALL");
+	if (getenv("TEST_OWN"))
+		own = getenv("TEST_OWN");
 #endif
-	if (load_wallpaper(path))
+	if (load_wallpaper(own) && load_wallpaper(path))
 		for (y = 0; y < H; y++)
 			for (x = 0; x < W; x++)
 				wall[y * W + x] = mix(0x00203024, 0x00080d09, y * 256 / H);
+	for (x = 0; theme && x < W * H; x++) {
+		uint32_t c = wall[x];
+
+		wall[x] = mix(0, C_LINE, ((c >> 16 & 255) * 54 + (c >> 8 & 255) * 183 + (c & 255) * 19) >> 8);
+	}
 	return make_glass();
 }
 

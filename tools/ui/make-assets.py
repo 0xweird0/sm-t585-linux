@@ -6,6 +6,9 @@
   fonts.bin                       built into bootmenu and rescueterm
   ../../initramfs/etc/wallpaper   wallpaper.png, or another picture:
                                   make-assets.py my-picture.jpg
+
+Only a picture for your own tablet, to copy to /data/linux/wallpaper:
+  make-assets.py my-picture.jpg wallpaper
 """
 import os, struct, sys
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -55,6 +58,9 @@ def wallpaper(path, w=1200, h=1920, step=2):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) > 2:
+        open(sys.argv[2], 'wb').write(wallpaper(sys.argv[1]))
+        sys.exit()
     open(here + '/fonts.bin', 'wb').write(fonts())
     src = sys.argv[1] if len(sys.argv) > 1 else here + '/wallpaper.png'
     open(here + '/../../initramfs/etc/wallpaper', 'wb').write(wallpaper(src))

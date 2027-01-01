@@ -7,6 +7,11 @@ password=
 # The word in the snow, up to 16 letters
 logo=0xWeird0
 
+# Colors: forest ocean violet amber rose grey. And the snow: 1 on, 0 off.
+# "Menu look" in the boot menu changes them too.
+theme=forest
+snow=1
+
 # What starts by itself, and after how many seconds. 0 waits for you.
 default=debian.img
 timeout=0

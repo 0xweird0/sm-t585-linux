@@ -363,6 +363,119 @@ write_boot() {
 	boot_is "$1"
 }
 
+give_modules() {
+	k=$(uname -r)
+	from=/mnt/data/linux/modules/$k
+	to=/newroot/lib/modules
+	[ -L /newroot/lib ] && to=/newroot/usr/lib/modules
+	[ -d "$from" ] || return 0
+	# The name of the kernel stays the same, so t585-build tells if it is another build
+	if [ -e "$to/$k" ]; then
+		[ -s "$from/t585-build" ] || return 0
+		[ "$(cat "$from/t585-build")" != "$(cat "$to/$k/t585-build" 2>/dev/null)" ] || return 0
+	fi
+	mkdir -p "$to"
+	rm -rf "$to/.new-$k"
+	if busybox cp -r "$from" "$to/.new-$k" && rm -rf "$to/$k" && mv "$to/.new-$k" "$to/$k"; then
+		boot_stamp "modules $k copied"
+	else
+		rm -rf "$to/.new-$k"
+		boot_stamp "WARN modules $k not copied"
+	fi
+	sync
+}
+
+note() { echo "$*" >> /tmp/bootmenu-note; }
+
+open_image() {
+	[ -e /dev/loop-control ] || mknod /dev/loop-control c 10 237 2>/dev/null
+	[ -e /dev/loop0 ] || mknod /dev/loop0 b 7 0 2>/dev/null
+	LOOP=$(busybox losetup -f 2>/dev/null)
+	[ -n "$LOOP" ] && busybox losetup "$LOOP" "$1" 2>/dev/null || return 1
+	busybox mount -t ext4 -o rw,noatime "$LOOP" /newroot 2>/dev/null && return
+	busybox losetup -d "$LOOP" 2>/dev/null
+	return 1
+}
+
+close_image() {
+	sync
+	busybox umount /newroot 2>/dev/null
+	busybox losetup -d "$LOOP" 2>/dev/null
+}
+
+new_modules() {
+	k=$(uname -r)
+	[ -s "/mnt/data/linux/modules/$k/t585-build" ] || return 1
+	to=/newroot/lib/modules
+	[ -L /newroot/lib ] && to=/newroot/usr/lib/modules
+	busybox rm -f "$to/$k/t585-build"
+	give_modules
+	busybox cmp -s "/mnt/data/linux/modules/$k/t585-build" "$to/$k/t585-build"
+}
+
+no_modules() {
+	if [ -s "/mnt/data/linux/modules/$(uname -r)/t585-build" ]; then
+		note "The drivers could not be copied. Is it full?"
+	else
+		note "The drivers are not in /data/linux. Flash the zip again."
+	fi
+}
+
+free_mb() { busybox df -k /newroot | busybox awk 'END { print int($(NF - 2) / 1024) }'; }
+
+# The options of a distro that need its files: $1 what, $2 the image
+distro_option() {
+	busybox rm -f /tmp/bootmenu-note
+	boot_stamp "option $1 $2"
+	if ! open_image "$2"; then
+		note "It does not open. The file is damaged."
+		note "Install it again, or use the rescue shell."
+		return
+	fi
+	if [ "$1" = drivers ]; then
+		if new_modules; then note "The drivers are installed again."
+		else no_modules; fi
+	else
+		free=$(free_mb)
+		if [ "$free" -lt 500 ]; then
+			# Only downloaded packages, the package managers get them again
+			for d in var/cache/apt/archives var/cache/apt/archives/partial var/cache/pacman/pkg var/cache/libdnf5 var/cache/dnf var/cache/apk; do
+				[ -d "/newroot/$d" ] && [ ! -L "/newroot/$d" ] || continue
+				case $d in
+				*dnf*) busybox rm -rf "/newroot/$d"/* ;;
+				*) busybox find "/newroot/$d" -maxdepth 1 -type f ! -name lock -exec busybox rm -f {} + ;;
+				esac
+			done
+			sync
+			now=$(free_mb)
+			note "Space: $((now - free)) MB cleared, $now MB free."
+			[ "$now" -ge 150 ] || note "Still almost full. Delete files in it."
+		else
+			note "Space: fine, $free MB free."
+		fi
+		k=$(uname -r)
+		if [ -s "/newroot/lib/modules/$k/t585-build" ] &&
+		   busybox cmp -s "/mnt/data/linux/modules/$k/t585-build" "/newroot/lib/modules/$k/t585-build"; then
+			note "Drivers: fine."
+		elif new_modules; then note "Drivers: were missing or old, now fixed."
+		else no_modules; fi
+		if [ -x /newroot/sbin/init ] || [ -L /newroot/sbin/init ]; then note "System: there."
+		else note "System: MISSING. Install it again."; fi
+		n=$(cat /newroot/var/lib/t585-modem/unfinished-starts 2>/dev/null)
+		[ "${n:-0}" = 0 ] || note "It went down in a modem start. Try without modem."
+	fi
+	close_image
+}
+
+# Only for this start: an empty folder over the modem program
+no_modem() {
+	d=/newroot/usr/local/lib/t585-modem
+	[ -d "$d" ] && busybox mount -t tmpfs -o mode=755,size=64k tmpfs "$d" || return
+	printf '#!/bin/sh\necho "started without modem"\nexit 78\n' > "$d/modemd-mbim.py"
+	chmod 755 "$d/modemd-mbim.py"
+	boot_stamp "modem left out"
+}
+
 power_off() {
 	busybox umount /mnt/data 2>/dev/null
 	sync
@@ -385,6 +498,7 @@ fi
 
 MENU_ACTION=default
 MENU_IMAGE=""
+NO_MODEM=""
 OLD_IMG=/mnt/data/linux/rootfs.img
 ANDROID_BOOT=$(conf_get /mnt/data/linux/bootmenu.conf android_boot)
 [ -z "$ANDROID_BOOT" ] && ANDROID_BOOT=BOOT-android-current.img
@@ -403,7 +517,7 @@ if [ "$DATA_MOUNTED" -eq 1 ]; then
 			while true; do
 			busybox rm -f /tmp/bootmenu-alive
 			/bin/bootmenu --root /mnt/data/linux --out /tmp/bootmenu-choice \
-				--alive /tmp/bootmenu-alive --timeout "$MENU_TIMEOUT" &
+				--alive /tmp/bootmenu-alive --note /tmp/bootmenu-note --timeout "$MENU_TIMEOUT" &
 			MENU_PID=$!
 			menu_watchdog "$MENU_PID" &
 			MENU_WATCH_PID=$!
@@ -417,6 +531,16 @@ if [ "$DATA_MOUNTED" -eq 1 ]; then
 				[ "$CHARGER_RC" = 0 ] || break
 				MENU_TIMEOUT=0
 				continue
+			fi
+			if [ "$MENU_RC" = 16 ]; then
+				read -r OPTION MENU_IMAGE < /tmp/bootmenu-choice
+				case "$OPTION" in
+				drivers | check)
+					distro_option "$OPTION" "$MENU_IMAGE"
+					MENU_TIMEOUT=0
+					continue ;;
+				esac
+				break
 			fi
 			[ "$MENU_RC" = 14 ] || break
 			while run_charger 600 --pick; [ "$CHARGER_RC" = 20 ]; do
@@ -440,6 +564,12 @@ if [ "$DATA_MOUNTED" -eq 1 ]; then
 				12) MENU_ACTION=poweroff ;;
 				13) MENU_ACTION=android ;;
 				15) MENU_ACTION=install ;;
+				16)
+					case "$OPTION" in
+						nomodem) MENU_ACTION=image; NO_MODEM=1 ;;
+						rename) MENU_ACTION=rename ;;
+					esac
+					;;
 				*) MENU_ACTION=default ;;
 			esac
 		else
@@ -516,28 +646,6 @@ case "$MENU_ACTION" in
 		;;
 esac
 
-give_modules() {
-	k=$(uname -r)
-	from=/mnt/data/linux/modules/$k
-	to=/newroot/lib/modules
-	[ -L /newroot/lib ] && to=/newroot/usr/lib/modules
-	[ -d "$from" ] || return 0
-	# The name of the kernel stays the same, so t585-build tells if it is another build
-	if [ -e "$to/$k" ]; then
-		[ -s "$from/t585-build" ] || return 0
-		[ "$(cat "$from/t585-build")" != "$(cat "$to/$k/t585-build" 2>/dev/null)" ] || return 0
-	fi
-	mkdir -p "$to"
-	rm -rf "$to/.new-$k"
-	if busybox cp -r "$from" "$to/.new-$k" && rm -rf "$to/$k" && mv "$to/.new-$k" "$to/$k"; then
-		boot_stamp "modules $k copied"
-	else
-		rm -rf "$to/.new-$k"
-		boot_stamp "WARN modules $k not copied"
-	fi
-	sync
-}
-
 problem() { [ -s /tmp/problem ] || echo "$1 ${2##*/}" > /tmp/problem; }
 
 try_rootfs() {
@@ -560,6 +668,7 @@ try_rootfs() {
 	if busybox mount -t ext4 -o rw,noatime "$LOOP" /newroot 2>/dev/null; then
 		if [ -x /newroot/sbin/init ]; then
 			give_modules
+			[ -z "$NO_MODEM" ] || no_modem
 			boot_stamp "rootfs switch_root $img $LOOP"
 			textscreen on 2>/dev/null
 			busybox mount --move /proc /newroot/proc
@@ -581,6 +690,10 @@ try_rootfs() {
 if [ "$MENU_ACTION" = "install" ]; then
 	boot_stamp "action install a distro"
 	echo /mnt/data/linux/installer/install.sh > /tmp/autorun
+elif [ "$MENU_ACTION" = "rename" ]; then
+	boot_stamp "action rename"
+	echo "$MENU_IMAGE" > /tmp/rename
+	echo /bin/rename-distro > /tmp/autorun
 elif [ "$MENU_ACTION" = "rescue" ]; then
 	boot_stamp "action rescue shell"
 elif [ "$MENU_ACTION" = "image" ]; then
